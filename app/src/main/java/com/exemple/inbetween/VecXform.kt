@@ -212,6 +212,28 @@ fun lineOffsets(s: VectorStroke, d: VecDeform): LineOffsets {
     return LineOffsets(u, dx, dy)
 }
 
+/**
+ * The displacement from line [a] to the same line reshaped as [b] (another shape, maybe other points): sampled along [a] (densified); each sample goes to the point of [b]
+ * at the same fraction of its length, so it stays on the line when the offsets are put on a line again.
+ */
+fun lineOffsetsBetween(a: VectorStroke, b: VectorStroke): LineOffsets {
+    val dense = densified(a)
+    val u = arcFractions(dense)
+    val dx = FloatArray(dense.size); val dy = FloatArray(dense.size)
+    val db = densified(b)
+    if (db.size < 2) return LineOffsets(u, dx, dy)
+    val ub = arcFractions(db)
+    var j = 0
+    for (i in dense.indices) {
+        while (j < db.size - 2 && ub[j + 1] < u[i]) j++
+        val span = ub[j + 1] - ub[j]
+        val t = if (span > 1e-6f) ((u[i] - ub[j]) / span).coerceIn(0f, 1f) else 0f
+        dx[i] = db[j].x + (db[j + 1].x - db[j].x) * t - dense[i].x
+        dy[i] = db[j].y + (db[j + 1].y - db[j].y) * t - dense[i].y
+    }
+    return LineOffsets(u, dx, dy)
+}
+
 /** Puts recorded offsets on line [s]: each point gets the offset recorded at the same fraction of the line's length. */
 private fun applyOffsets(s: VectorStroke, o: LineOffsets): VectorStroke {
     if (o.u.size < 2 || s.points.size < 2) return s

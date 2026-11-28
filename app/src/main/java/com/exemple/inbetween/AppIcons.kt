@@ -229,3 +229,36 @@ val OptGapCloseIcon: ImageVector by lazy {
         line(alpha = 0.4f) { moveTo(16f, 5.07f); lineTo(18.93f, 8f) }
     }.build()
 }
+
+/** Delete anchor: an anchor point (ring on a short stem) with a minus. */
+val AnchorDeleteIcon: ImageVector by lazy {
+    ImageVector.Builder("AnchorDelete", 24.dp, 24.dp, 24f, 24f).apply {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+            moveTo(9f, 5.2f)
+            arcTo(2.8f, 2.8f, 0f, true, true, 9f, 10.8f)
+            arcTo(2.8f, 2.8f, 0f, true, true, 9f, 5.2f)
+            close()
+            moveTo(9f, 10.8f); lineTo(9f, 20f)
+            moveTo(4f, 15f); lineTo(14f, 15f)
+            moveTo(15.5f, 19f); lineTo(21.5f, 19f)
+        }
+    }.build()
+}
+
+/** Move anchor: an anchor point (filled dot) on a line with a double arrow above it showing it slides along the line. */
+val AnchorMoveIcon: ImageVector by lazy {
+    ImageVector.Builder("AnchorMove", 24.dp, 24.dp, 24f, 24f).apply {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+            moveTo(3f, 18f); lineTo(21f, 18f)
+            moveTo(4f, 8f); lineTo(20f, 8f)
+            moveTo(7.5f, 4.5f); lineTo(4f, 8f); lineTo(7.5f, 11.5f)
+            moveTo(16.5f, 4.5f); lineTo(20f, 8f); lineTo(16.5f, 11.5f)
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(12f, 14.6f)
+            arcTo(3.4f, 3.4f, 0f, true, true, 12f, 21.4f)
+            arcTo(3.4f, 3.4f, 0f, true, true, 12f, 14.6f)
+            close()
+        }
+    }.build()
+}

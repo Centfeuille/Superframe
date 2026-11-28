@@ -303,6 +303,9 @@ object AutoAnchors {
     private const val BEND_MIN = 6f
     /** A pair costing more than this is refused (an opposite bend alone costs 0.5, so a left bend never takes a right bend's number). */
     private const val PAIR_MAX = 0.45f
+    /** Trace placement: a detected apex within this share of the line's length of a ghost tip's relative position can pull it ([APEX_PULL] of the way). */
+    private const val APEX_WINDOW = 0.12f
+    private const val APEX_PULL = 0.5f
     /** Cost of leaving one apex or one ghost tip unpaired (two skips = 0.5 > [PAIR_MAX], so any allowed pair beats skipping both). */
     private const val PAIR_SKIP = 0.25f
 
@@ -482,6 +485,10 @@ object AutoAnchors {
             val spacing = max(5f, d.total * 0.025f)
             val tol = 0.05f * bboxDiag(base) + 6f
             val first = base.first(); val last = base.last()
+            // The relative position leads; a detected apex close to it pulls the anchor part of the way (BALANCE) so it sits nearer the bend it belongs to
+            val apexU = if (n >= 3) features(d, false, sens) else FloatArray(0)
+            val apexUsed = BooleanArray(apexU.size)
+            val wantU = ArrayList<Float>(); val wantNum = ArrayList<Int>()
             for (t in plan.tips) {
                 var v = t.u
                 if (plan.over) {
@@ -490,12 +497,29 @@ object AutoAnchors {
                     v = tmp[0]
                 }
                 if (v < 0.02f || v > 0.98f) continue
+                var bi = -1; var bd = APEX_WINDOW
+                for (k in apexU.indices) {
+                    if (apexUsed[k]) continue
+                    val dd = abs(apexU[k] - v)
+                    if (dd > bd) continue
+                    val bend = bendAt(d, apexU[k])
+                    if (abs(bend) >= BEND_MIN && abs(t.turn) >= BEND_MIN && (bend > 0f) != (t.turn > 0f)) continue // the opposite side of a bend is not this tip's bend
+                    bd = dd; bi = k
+                }
+                if (bi >= 0) { apexUsed[bi] = true; v += APEX_PULL * (apexU[bi] - v) }
+                // keep the ghost's order along the line
+                if (wantU.isNotEmpty() && v < wantU.last() + 0.01f) v = wantU.last() + 0.01f
+                if (v > 0.98f) continue
+                wantU.add(v); wantNum.add(t.num)
+            }
+            for (q in wantU.indices) {
+                val v = wantU[q]
                 pointAt(d, v, tmp)
                 if (hypot(first.x - tmp[0], first.y - tmp[1]) < spacing || hypot(last.x - tmp[0], last.y - tmp[1]) < spacing) continue
                 var nearManual = false
                 for (p in base) if (p.anchor > 0 && hypot(p.x - tmp[0], p.y - tmp[1]) < spacing) { nearManual = true; break }
                 if (nearManual) continue
-                tipU.add(v); tipX.add(tmp[0]); tipY.add(tmp[1]); placeNum.add(t.num)
+                tipU.add(v); tipX.add(tmp[0]); tipY.add(tmp[1]); placeNum.add(wantNum[q])
             }
         }
         val tk = tipU.size
@@ -1164,6 +1188,63 @@ object LineGhost {
     }
 
     fun key(layer: Layer, idx: Int): Long = layer.id.toLong() * 1_000_000L + idx
+
+    /**
+     * Moves the anchor of point [pi] of [s] to the spot ([x], [y]) on the line, WITHOUT warping the line: the anchor leaves its point, goes onto an existing plain point
+     * within 1 % of the line's length of the spot, else onto a new point inserted at the spot (which is on the drawn curve), and the points the line no longer needs are dropped
+     * by the curve-aware fit (same tolerance as a warp). Ends, other anchors, hidden and junction points are never dropped. The number stays and the anchor becomes a manual one.
+     * Null = nothing to do (not an anchor, or the spot is on its own point).
+     */
+    fun moveAnchor(s: VectorStroke, pi: Int, x: Float, y: Float): VectorStroke? {
+        if (seamEnds(s)) return moveAnchor(s.copy(isClosed = false), pi, x, y)?.copy(isClosed = true)
+        val pts = s.points
+        if (pi !in pts.indices || pts[pi].anchor <= 0 || pts.size < 2) return null
+        val src = pts[pi]
+        val closed = s.isClosed && pts.size > 2
+        var total = 0f
+        for (i in 1 until pts.size) total += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        if (closed) total += hypot(pts.last().x - pts.first().x, pts.last().y - pts.first().y)
+        val snapTol = max(1f, total * 0.01f)
+        val moved = pts.toMutableList()
+        moved[pi] = src.copy(anchor = 0, auto = false, endpoint = false, endpointAliases = emptyList())
+        val tagged = src.copy(auto = false, endpoint = false, endpointAliases = emptyList())
+        var target = -1
+        var bd = snapTol
+        for (i in pts.indices) {
+            if (i == pi) continue
+            val q = pts[i]
+            if (q.anchor > 0 || q.hidden || q.junction > 0) continue
+            val dd = hypot(q.x - x, q.y - y)
+            if (dd < bd) { bd = dd; target = i }
+        }
+        if (target < 0 && hypot(src.x - x, src.y - y) < snapTol) return null
+        val tagIdx: Int
+        if (target >= 0) {
+            moved[target] = pts[target].copy(anchor = src.anchor)
+            tagIdx = target
+        } else {
+            // the polygon segment nearest to the spot gets the new point
+            val segs = if (closed) pts.size else pts.size - 1
+            var bj = 0; var bt = 0f; var bdist = Float.MAX_VALUE
+            for (j in 0 until segs) {
+                val a = pts[j]; val b = pts[(j + 1) % pts.size]
+                val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
+                val t = if (l2 < 1e-9f) 0f else (((x - a.x) * dx + (y - a.y) * dy) / l2).coerceIn(0f, 1f)
+                val dd = hypot(x - (a.x + dx * t), y - (a.y + dy * t))
+                if (dd < bdist) { bdist = dd; bj = j; bt = t }
+            }
+            val a = pts[bj]; val b = pts[(bj + 1) % pts.size]
+            val np = tagged.copy(x = x, y = y, pressure = a.pressure + (b.pressure - a.pressure) * bt,
+                elevationOffset = a.elevationOffset + (b.elevationOffset - a.elevationOffset) * bt, hidden = false, junction = 0)
+            moved.add(bj + 1, np)
+            tagIdx = bj + 1
+        }
+        if (closed) return s.copy(points = moved)
+        val protect = HashSet<Int>()
+        for (i in moved.indices) { val q = moved[i]; if (i == 0 || i == moved.lastIndex || i == tagIdx || q.anchor > 0 || q.endpoint || q.endpointAliases.isNotEmpty() || q.hidden || q.junction > 0) protect.add(i) }
+        val keep = VectorSimplify.fitIndices(moved, WARP_FIT_EPS, s.baseWidth, protect)
+        return s.copy(points = keep.map { moved[it] })
+    }
 
     /** The ghost shows only the anchors of its end points (an open line, or a closed line that kept its two ends); a closed line has no ends, so its anchors all show. */
     fun showsAnchor(g: VectorStroke, i: Int): Boolean = (g.isClosed && !AutoAnchors.seamEnds(g)) || i == 0 || i == g.points.lastIndex

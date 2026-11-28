@@ -149,7 +149,7 @@ fun VectorToolStrip(cut: Cut, ed: Editor, buttonSize: Dp, @Suppress("UNUSED_PARA
 fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val layer = cut.layer?.takeIf { it.vector && it.visible } ?: return
     val selActive = ed.tool == 2
-    val bothBars = ed.vecMode == 3 && (ed.tool == 0 || ed.tool == 2) // the interpolation preview is up: the selection bar and the drag bar are both shown; the active one is outlined and a tap on the other one makes it the active function
+    val bothBars = ed.vecMode == 3 && (ed.tool == 0 || ed.tool == 2 || ed.tool == 6) // (the Reshape tool works on the preview too: then neither bar is the active one and a tap on either goes back to it)  the interpolation preview is up: the selection bar and the drag bar are both shown; the active one is outlined and a tap on the other one makes it the active function
     val pointBar = selActive || bothBars
     val pointsMode = pointBar && ed.vecPoints && ed.vecMode != 3 // Selection tool, Points on: single points (the old Point edit); off: whole lines
     val dragBar = ed.vecMode == 3 && ed.tool == 0 // Interpolation drag
@@ -282,7 +282,7 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                         else -> "Points view: all points are shown (tap to show only the anchor points)"
                     }) { ed.vecPointView = (ed.vecPointView + 1) % 3 }
                 VIconBtn(Icons.Filled.Layers, on = ed.refAll, tip = if (ed.refAll) "All layers: on. The selection works on every visible, unlocked vector layer" else "All layers: off. The selection works on the active vector layer only") { ed.refAll = !ed.refAll }
-                VIconBtn(Icons.Filled.ContentCut, on = ed.vecSelCut, tip = if (ed.vecSelCut) "Cut: on. Draw across lines to slice them; each cut makes new end anchors, the other ends keep theirs" else "Cut: draw across lines to slice them (new end anchors where cut)") { ed.vecSelCut = !ed.vecSelCut; if (ed.vecSelCut) { ed.vecDisplace = false; ed.vecDisplaceJoints = emptyList(); ed.vecDisplaceSelected = -1 } }
+                VIconBtn(Icons.Filled.ContentCut, on = ed.vecSelCut, tip = if (ed.vecSelCut) "Cut: on. Draw across lines to slice them; each cut makes new end anchors, the other ends keep theirs" else "Cut: draw across lines to slice them (new end anchors where cut)") { ed.vecSelCut = !ed.vecSelCut; if (ed.vecSelCut) { ed.vecAnchorMove = false; ed.vecDisplace = false; ed.vecDisplaceJoints = emptyList(); ed.vecDisplaceSelected = -1 } }
                 VIconBtn(Icons.Filled.LineWeight, on = ed.vecLockWeight, tip = if (ed.vecLockWeight) "Lock weight: on. Transforming keeps the line weight" else "Lock weight: off. Transforming scales the line weight too") { ed.vecLockWeight = !ed.vecLockWeight }
                 if (pointsMode) {
                     IconBtn(Icons.Filled.SwapVert, on = ed.vecRaise, tip = "Raise / lower points: drag up or down") { ed.vecRaise = !ed.vecRaise }
@@ -333,14 +333,23 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
 
                 }
                 VIconBtn(Icons.Filled.AutoFixHigh, enabled = has, tip = "Smooth the selected points") { smoothOpen = true }
-                VIconBtn(Icons.Filled.Anchor, enabled = has, tint = Color(anchorColor(1, 3)), tip = "Anchor: number the selected points so the same numbers in the next keyframe are interpolated toward each other") { if (sc != null && !autoAnchor(cut, ed, sc)) anchorOpen = true }
+                VIconBtn(Icons.Filled.Anchor, enabled = has, tint = Color(anchorColor(1, 3)), tip = "Add an anchor: number the selected points that have none (the next free numbers), so the same numbers in the next keyframe are interpolated toward each other") {
+                    if (sc != null && !autoAnchor(cut, ed, sc)) toastMessage(ctx, "The selected points already are anchors")
+                }
+                VIconBtn(AnchorDeleteIcon, enabled = has, tip = "Delete the anchor of the selected points (the points stay)") {
+                    if (!clearAnchors(cut, ed)) toastMessage(ctx, "The selected points have no anchor")
+                }
+                VIconBtn(AnchorMoveIcon, on = ed.vecAnchorMove, tip = if (ed.vecAnchorMove) "Move anchor: on. Press an anchor point and drag it along its line; the line keeps its shape (tap to turn off)" else "Move anchor: press an anchor point and drag it along its line to another place; the line keeps its shape") {
+                    ed.vecAnchorMove = !ed.vecAnchorMove
+                    if (ed.vecAnchorMove) { ed.vecSelCut = false; ed.vecDisplace = false; ed.vecDisplaceJoints = emptyList(); ed.vecDisplaceSelected = -1 }
+                }
             } else {
                 InterpDragContent(cut, ed, layer, idx, cel, ctx, smoothBarOpen) { smoothBarOpen = !smoothBarOpen }
             }
         }
     }
     }
-    if (prevBar && !sess) BarSwitch(bothBars, !selActive, { ed.vecXfCancel(); ed.tool = 0; ed.vecMode = 3 }) { // `tool = 0` from another tool ends the vector modes (Editor.tool setter), so Interpolation drag (vecMode 3) is set again afterwards; the drag controls stay next to the selection bar; a tap on the dimmed drag bar makes Interpolation drag the active function
+    if (prevBar && !sess) BarSwitch(bothBars, ed.tool == 0, { ed.vecXfCancel(); ed.tool = 0; ed.vecMode = 3 }) { // `tool = 0` from another tool ends the vector modes (Editor.tool setter), so Interpolation drag (vecMode 3) is set again afterwards; the drag controls stay next to the selection bar; a tap on the dimmed drag bar makes Interpolation drag the active function
     Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
         if (smoothBarOpen) InterpSmoothRow(ed)
         Row(verticalAlignment = Alignment.CenterVertically) { InterpDragContent(cut, ed, layer, idx, cel, ctx, smoothBarOpen) { smoothBarOpen = !smoothBarOpen } }

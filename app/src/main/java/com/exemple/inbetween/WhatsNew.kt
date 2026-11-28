@@ -38,6 +38,16 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            111, "2026-11-28", "Ghost anchors balance, Reshape on the preview, move / add / delete anchor",
+            listOf(
+                "Tracing a ghost line: each ghost anchor still goes by its relative position along your line, but a curve apex close to that spot now pulls it halfway, so anchors sit nearer the bends they belong to. Where there is no apex nearby the relative position is used.",
+                "The Reshape tool now works on the Interpolation drag preview (the picked preview lines, else all of it). It is kept as a warp step; Reset on the bar undoes it. Tap the selection bar or the drag bar to go back to the Selection tool or Interpolation drag.",
+                "New Move anchor button on the selection bar: press an anchor point and drag it along its line. The line keeps its shape; the anchor keeps its number. An end anchor stays on its end.",
+                "The Anchor button now only adds anchors to the selected points that have none, and a new button next to it deletes the anchor of the selected points.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             110, "2026-11-28", "Ghost line: anchors by relative position, direction arrows, end points only",
             listOf(
                 "Tracing a ghost line: the ghost's in-between anchors now keep their place relative to each other and to the two end points. Each one becomes a new anchor point on your line at the same share of its length (or, when you trace only a piece, where it lies over the ghost). Curve apexes are no longer searched for on a traced line.",

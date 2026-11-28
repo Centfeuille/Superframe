@@ -1071,6 +1071,8 @@ class Editor : ViewModel() {
         InbetweenPlace(vecDragFixed, vecPlaceAll, vecPlaceLines, vecLockWeight, vecSmoothAll, vecSmoothLines, vecDragTLines, vecPlaceSteps, vecFixedAll, vecFixedLines, vecSmoothCorner) else null
     var vecGhostPick by mutableStateOf(false)           // "Select ghost line": the next pen tap on a vector layer picks the ghost line nearest to it (it is pinned as the shown one)
     var vecSelCut by mutableStateOf(false)              // selection tool "Cut": a stroke across lines slices them (new end anchors where cut)
+    var vecAnchorMove by mutableStateOf(false)          // selection tool "Move anchor": pick a numbered point and slide it along its line (the line keeps its shape)
+    var vecReshapeLive by mutableStateOf<List<VectorStroke>?>(null) // Reshape on the interpolation preview: the preview lines as the brush has left them while the pen is down
     var vecDisplace by mutableStateOf(false)            // selection tool "Displace": joints warp the selection like guide joints warp an in-between
     var vecDisplaceJoints by mutableStateOf<List<VectorGuideJoint>>(emptyList())
     var vecDisplaceSelected by mutableIntStateOf(-1)

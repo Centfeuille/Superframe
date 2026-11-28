@@ -193,6 +193,11 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
     var vecBrushCur by remember { mutableStateOf<List<VectorStroke>?>(null) } // point-edit brush: the strokes as the brush has left them
     var vecBrushLast by remember { mutableStateOf(Offset.Zero) }
     var vecBrushPhase by remember { mutableIntStateOf(0) }
+    var vecRsPrev by remember { mutableStateOf<List<VectorStroke>?>(null) }  // Reshape on the preview: the preview lines when the pen went down
+    var vecRsCur by remember { mutableStateOf<List<VectorStroke>?>(null) }   // ... and as the brush has left them
+    var vecAnchorSc by remember { mutableStateOf<VecScope?>(null) }          // Move anchor: the scope the picked anchor is in
+    var vecAnchorPick by remember { mutableStateOf<Long?>(null) }            // ... its key (scope-wide stroke, point)
+    var vecAnchorTo by remember { mutableStateOf<Offset?>(null) }            // ... where it will land on its line (drawn while dragging)
     var vecXfHandle by remember { mutableIntStateOf(H_NONE) }                // selection tool on a vector layer: handle being dragged
     var vecXfBox by remember { mutableStateOf<List<Offset>>(emptyList()) }   // its box at drag start (document space)
     var vecXfD0 by remember { mutableStateOf(Offset.Zero) }
@@ -1173,6 +1178,78 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         vecBrushCur = null; vecOrig = null; vecLives = null; vecBefore = null; vecSc = null
     }
 
+    // ---------- Reshape on the interpolation preview: the brush works on the preview lines (the picked ones, else all) and is kept as a warp step ----------
+    fun vecRsStep(d: Offset) {
+        val cur = vecRsCur ?: return
+        val delta = d - vecBrushLast
+        vecBrushLast = d
+        vecBrushPhase++
+        val picked = ed.vecPreSel
+        val work = if (picked.isEmpty()) cur else cur.filter { it.id in picked }
+        val out = VectorBrush.apply(work, ed.reshapeMode + 1, d.x, d.y, ed.vecBrushRadius, ed.vecBrushStrength, delta.x, delta.y, vecBrushPhase)
+        if (out === work) return
+        val byId = out.associateBy { it.id }
+        val merged = if (picked.isEmpty()) out else cur.map { byId[it.id] ?: it }
+        vecRsCur = merged
+        ed.vecReshapeLive = merged
+    }
+
+    fun vecRsDown(d: Offset) {
+        val prev = vecPreviewRef[0] ?: return
+        if (prev.isEmpty()) return
+        st.kind = 30; vecRsPrev = prev; vecRsCur = prev; vecBrushLast = d; vecBrushPhase = 0
+        ed.vecReshapeLive = null
+        if (ed.reshapeMode != 0) vecRsStep(d)
+    }
+
+    fun vecRsUp() {
+        val before = vecRsPrev; val after = vecRsCur
+        vecRsPrev = null; vecRsCur = null; ed.vecReshapeLive = null
+        if (before == null || after == null || after === before) return
+        val afterById = after.associateBy { it.id }
+        val offs = HashMap<String, LineOffsets>()
+        for (s0 in before) {
+            val s1 = afterById[s0.id] ?: continue
+            if (s1 === s0 || s1.points == s0.points) continue
+            offs[s0.id] = lineOffsetsBetween(s0, s1)
+        }
+        if (offs.isEmpty()) return
+        ed.vecPlaceSteps = ed.vecPlaceSteps + PreviewWarp(offs.keys.toSet(), null, ed.vecLockWeight, offs) // stays on its lines when the interpolation is dragged; Reset on the bar undoes it
+    }
+
+    // ---------- Move anchor: pick a numbered point and slide it along its line; the line keeps its shape ----------
+    fun vecAnchorDown(d: Offset) {
+        val sc = vecEnsureScope() ?: return
+        val reach = 28f / vecZoom()
+        var best = -1L; var bd = Float.MAX_VALUE
+        for ((si, s) in sc.strokes.withIndex()) for ((pi, p) in s.points.withIndex()) if (p.anchor > 0) {
+            val dd = hypot(p.x - d.x, p.y - d.y)
+            if (dd < reach && dd < bd) { bd = dd; best = vecKey(si, pi) }
+        }
+        if (best < 0) { android.widget.Toast.makeText(vecCtx, "Move anchor: press on an anchor point", android.widget.Toast.LENGTH_SHORT).show(); return }
+        val s = sc.strokes[vecKeyStroke(best)]; val pi = vecKeyPoint(best)
+        if ((!s.isClosed || AutoAnchors.seamEnds(s)) && (pi == 0 || pi == s.points.lastIndex)) { android.widget.Toast.makeText(vecCtx, "An end anchor stays on the end of its line", android.widget.Toast.LENGTH_SHORT).show(); return }
+        st.kind = 31; vecAnchorSc = sc; vecAnchorPick = best; vecAnchorTo = Offset(s.points[pi].x, s.points[pi].y)
+    }
+
+    fun vecAnchorMoveTo(d: Offset) {
+        val sc = vecAnchorSc ?: return; val k = vecAnchorPick ?: return
+        val s = sc.strokes[vecKeyStroke(k)]
+        vecAnchorTo = curveNearest(VectorTessellator.centerline(s.points, s.isClosed), s.isClosed, d.x, d.y)
+    }
+
+    fun vecAnchorUp() {
+        val sc = vecAnchorSc; val k = vecAnchorPick; val to = vecAnchorTo
+        vecAnchorSc = null; vecAnchorPick = null; vecAnchorTo = null
+        if (sc == null || k == null || to == null) return
+        val si = vecKeyStroke(k)
+        val moved = AutoAnchors.moveAnchor(sc.strokes[si], vecKeyPoint(k), to.x, to.y) ?: return
+        val edited = sc.strokes.toMutableList(); edited[si] = moved
+        ed.vecSel = emptySet() // point numbers change when the line gets or loses points
+        applyScope(cut, sc, sc.split(edited))
+        ed.vecSelCels = vecScope(cut, ed.refAll)?.cels ?: emptyList()
+    }
+
     // ---------- vector eraser: delete a line up to the next crossing ----------
     fun vecEraseUp(l: Layer) {
         val path = vecCutPath
@@ -1664,6 +1741,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         if (tl == 6) { // Reshape tool: vector lines only for now
             if (!l.vector) { android.widget.Toast.makeText(vecCtx, "Reshape works on vector layers for now; drawing layers are not supported yet", android.widget.Toast.LENGTH_SHORT).show(); return }
             if (l.locked || !l.visible) return
+            if (ed.vecMode == 3 && !cut.playing) { vecRsDown(d); return } // the interpolation preview is up: the brush reshapes the PREVIEW lines
             vecBrushDown(d)
             return
         }
@@ -1683,6 +1761,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                     return
                 }
                 if (ed.vecSelCut && ed.vecXf == null) { st.kind = 17; vecCutPath = listOf(d); return } // Cut: draw across lines to slice them (see vecCutUp)
+                if (ed.vecAnchorMove && ed.vecXf == null) { vecAnchorDown(d); return } // Move anchor: slide a numbered point along its line
                 if (ed.vecDisplace) { vecDisplaceDown(l, d); return } // Displace: tap a selected line to add a joint, drag a joint to warp the selection
                 if (ed.vecPoints) vecEditDown(l, d) else vecSelectDown(l, ev, d)
                 return
@@ -1801,6 +1880,8 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
             15 -> vecFeed(ev)
             16 -> vecEditMove(ev, d)
             24 -> vecBrushStep(d)
+            30 -> vecRsStep(d)
+            31 -> vecAnchorMoveTo(d)
             25 -> { // vector eraser: every batched pen sample is kept (a fast stroke used to be reduced to one point per frame, so the erased path was a coarse polyline)
                 val add = ArrayList<Offset>(ev.historySize + 1)
                 for (h in 0 until ev.historySize) add.add(toDoc(ev.getHistoricalX(h), ev.getHistoricalY(h)))
@@ -1877,6 +1958,8 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
             15 -> { vecFeed(ev); cut.drawLayer?.let { vecCommitStroke(it) }; vecPts.clear(); vecPen = null; preShape = emptyList(); vecMergeStart = null; vecMergeEnd = null; vecMergeLines[0] = emptyList(); vecLive++ }
             16 -> cut.drawLayer?.let { vecEditUp(it, d) }
             24 -> vecBrushUp()
+            30 -> vecRsUp()
+            31 -> vecAnchorUp()
             25 -> cut.drawLayer?.let { vecEraseUp(it) }
             17 -> cut.drawLayer?.let { vecCutUp(it) }
             26 -> {
@@ -1982,7 +2065,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
 
     // interpolation drag: the in-between of the previous and the current keyframe at the dragged position
     // (the Selection tool keeps the preview up: it picks, transforms, warps and displaces the preview lines)
-    val vecPrevLayer = cut.layer?.takeIf { it.vector && it.visible && ed.vecMode == 3 && (ed.tool == 0 || ed.tool == 2) && !cut.playing }
+    val vecPrevLayer = cut.layer?.takeIf { it.vector && it.visible && ed.vecMode == 3 && (ed.tool == 0 || ed.tool == 2 || ed.tool == 6) && !cut.playing }
     val vecJointsOn = vecPrevLayer != null && ed.tool == 2 && ed.vecDisplace // Displace on the preview: guide joints are shown and edited
     ed.vecXfBegin = { vecXfBeginNow() }; ed.vecXfApply = { vecXfApplyNow() }; ed.vecXfCancel = { vecXfCancelNow() }
     val vxNow = ed.vecXf
@@ -2558,8 +2641,18 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                     drawCircle(Color(0xFF1E3A8A), 7f * px1, o, style = Stroke(1.5f * px1))
                 }
             }
+            vecAnchorTo?.let { to -> // Move anchor: where the picked anchor will land
+                val fromK = vecAnchorPick; val scA = vecAnchorSc
+                if (fromK != null && scA != null) scA.strokes.getOrNull(vecKeyStroke(fromK))?.points?.getOrNull(vecKeyPoint(fromK))?.let { fp ->
+                    drawCircle(Color(0xFFFF9800).copy(alpha = 0.6f), 8f * px1, Offset(fp.x, fp.y), style = Stroke(2f * px1))
+                    drawLine(Color(0xFFFF9800).copy(alpha = 0.6f), Offset(fp.x, fp.y), to, 1.5f * px1)
+                }
+                drawCircle(Color.White, 9f * px1, to)
+                drawCircle(Color(0xFFFF9800), 6f * px1, to)
+                drawCircle(Color.Black.copy(alpha = 0.8f), 9f * px1, to, style = Stroke(1.2f * px1))
+            }
             val vxp = ed.vecXf?.takeIf { it.onPreview }
-            val vecPreviewDraw = if (vxp != null && vxp.rev >= 0) vecDeform(vecXfPrev ?: vecPreview, vxp.sel, vxp.frozen(), ed.vecLockWeight, false) else vecPreview // a running session shows its result on the preview
+            val vecPreviewDraw = if (vxp != null && vxp.rev >= 0) vecDeform(vecXfPrev ?: vecPreview, vxp.sel, vxp.frozen(), ed.vecLockWeight, false) else (ed.vecReshapeLive ?: vecPreview) // a running session (or the Reshape brush) shows its result on the preview
             // The interpolation preview is drawn in its natural colour (the previous / next keyframes are the onion-skin references, see below); a picked line gets an orange outline.
             if (vecPreviewDraw.isNotEmpty()) {
                 drawIntoCanvas { cv -> val pt = android.graphics.Paint(); for (vs in vecPreviewDraw) VectorTessellator.draw(cv.nativeCanvas, vs, pt) }
@@ -3028,3 +3121,23 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
 
 /** What the line ghost shows: the pinned (or first untraced) line [shown] that shimmers, the other untraced lines [open], and the traced ones [claimed]; [shownClaimed] = the shimmering line is already traced. */
 class GhostView(val shown: VectorStroke?, val open: List<VectorStroke>, val claimed: List<VectorStroke>, val shownClaimed: Boolean)
+
+/** The point of the polyline [poly] (x, y pairs; [closed] joins the last point to the first) nearest to ([x], [y]). */
+private fun curveNearest(poly: FloatArray, closed: Boolean, x: Float, y: Float): Offset {
+    val n = poly.size / 2
+    if (n == 0) return Offset(x, y)
+    if (n == 1) return Offset(poly[0], poly[1])
+    var best = Offset(poly[0], poly[1]); var bd = Float.MAX_VALUE
+    val segs = if (closed) n else n - 1
+    for (i in 0 until segs) {
+        val ax = poly[i * 2]; val ay = poly[i * 2 + 1]
+        val j = (i + 1) % n
+        val dx = poly[j * 2] - ax; val dy = poly[j * 2 + 1] - ay
+        val l2 = dx * dx + dy * dy
+        val t = if (l2 < 1e-9f) 0f else (((x - ax) * dx + (y - ay) * dy) / l2).coerceIn(0f, 1f)
+        val px = ax + dx * t; val py = ay + dy * t
+        val dd = hypot(x - px, y - py)
+        if (dd < bd) { bd = dd; best = Offset(px, py) }
+    }
+    return best
+}
