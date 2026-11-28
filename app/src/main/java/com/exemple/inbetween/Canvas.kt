@@ -1243,7 +1243,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         vecAnchorSc = null; vecAnchorPick = null; vecAnchorTo = null
         if (sc == null || k == null || to == null) return
         val si = vecKeyStroke(k)
-        val moved = AutoAnchors.moveAnchor(sc.strokes[si], vecKeyPoint(k), to.x, to.y) ?: return
+        val moved = LineGhost.moveAnchor(sc.strokes[si], vecKeyPoint(k), to.x, to.y) ?: return
         val edited = sc.strokes.toMutableList(); edited[si] = moved
         ed.vecSel = emptySet() // point numbers change when the line gets or loses points
         applyScope(cut, sc, sc.split(edited))

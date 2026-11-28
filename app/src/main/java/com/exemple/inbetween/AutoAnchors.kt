@@ -1196,7 +1196,7 @@ object LineGhost {
      * Null = nothing to do (not an anchor, or the spot is on its own point).
      */
     fun moveAnchor(s: VectorStroke, pi: Int, x: Float, y: Float): VectorStroke? {
-        if (seamEnds(s)) return moveAnchor(s.copy(isClosed = false), pi, x, y)?.copy(isClosed = true)
+        if (AutoAnchors.seamEnds(s)) return moveAnchor(s.copy(isClosed = false), pi, x, y)?.copy(isClosed = true)
         val pts = s.points
         if (pi !in pts.indices || pts[pi].anchor <= 0 || pts.size < 2) return null
         val src = pts[pi]
