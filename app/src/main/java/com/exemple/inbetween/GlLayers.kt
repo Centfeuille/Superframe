@@ -223,13 +223,16 @@ fun screenView(ed: Editor, cutW: Int, cutH: Int, boxW: Int, boxH: Int, fit: Floa
 
 private const val TILE_BUDGET = 128 // texture tiles (1 MB each) kept on the GPU
 
-private class TileTex(val tx: Int, val ty: Int, val tex: Int)
+private class TileTex(val tx: Int, val ty: Int, val tex: Int, var pixelVersion: Long, var seenFrame: Long = 0L)
 
 private class SetTex {
     var version = -1L
     var lastUse = 0L
     val tiles = ArrayList<TileTex>()
+    val byKey = HashMap<Long, TileTex>()
 }
+
+private fun glTileKey(tx: Int, ty: Int): Long = (tx.toLong() shl 32) or (ty.toLong() and 0xFFFFFFFFL)
 
 private const val VERTEX_SHADER = """
 attribute vec2 aPos;
@@ -502,20 +505,36 @@ class GlLayerRenderer(private val boxW: Int, private val boxH: Int, private val 
         e.lastUse = frameId
         val v = set.version
         if (e.version != v) {
-            for (t in e.tiles) deleteTexture(t.tex)
-            gpuTileCount -= e.tiles.size
-            e.tiles.clear()
-            set.forEachTile { tx, ty, bmp ->
-                GLES20.glGenTextures(1, textureIdScratch, 0)
-                val id = textureIdScratch[0]
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-                e.tiles.add(TileTex(tx, ty, id))
-                gpuTileCount++
+            set.forEachTileVersioned { tx, ty, bmp, pixelVersion ->
+                val key = glTileKey(tx, ty)
+                var tex = e.byKey[key]
+                if (tex == null) {
+                    GLES20.glGenTextures(1, textureIdScratch, 0)
+                    val id = textureIdScratch[0]
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                    tex = TileTex(tx, ty, id, pixelVersion, frameId)
+                    e.tiles.add(tex); e.byKey[key] = tex
+                    gpuTileCount++
+                } else {
+                    if (tex.pixelVersion != pixelVersion) {
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex.tex)
+                        GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bmp)
+                        tex.pixelVersion = pixelVersion
+                    }
+                    tex.seenFrame = frameId
+                }
+            }
+            // Tiles removed by undo / clear must not remain visible or consume GPU memory.
+            for (i in e.tiles.lastIndex downTo 0) {
+                val tile = e.tiles[i]
+                if (tile.seenFrame != frameId) {
+                    deleteTexture(tile.tex); e.byKey.remove(glTileKey(tile.tx, tile.ty)); e.tiles.removeAt(i); gpuTileCount--
+                }
             }
             e.version = v
         }
@@ -541,6 +560,7 @@ class GlLayerRenderer(private val boxW: Int, private val boxH: Int, private val 
             val victimKey = oldestKey ?: break
             for (tile in victim.tiles) deleteTexture(tile.tex)
             gpuTileCount -= victim.tiles.size
+            victim.tiles.clear(); victim.byKey.clear()
             sets.remove(victimKey)
         }
     }

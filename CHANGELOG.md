@@ -1,3 +1,16 @@
+## 2026-11-29 (16) — Large-brush live stamping and incremental GPU tile uploads
+- AI model: GPT-6
+- Category: Performance optimization (no `.inb` format or brush appearance / sampling change intended)
+- Request: identify and address lag during large brush strokes using the SM-P610 drawing-only diagnostics report.
+- Diagnostics: 908 UI frames in 28 s; average 29.75 ms; 89.76% over 16.67 ms. Main-thread draw averaged 1.31 ms and layout/measure 0.08 ms. `stroke-stamp` averaged 39.16% of one core, `RenderThread` 24.23%, and GPU time averaged 10.79 ms (p95 15.51 ms). This does not support a Compose-layout-first fix.
+- `Engine.kt`: `Session.stampLater` now queues points and schedules a single worker drain, processing up to 96 samples per batch instead of submitting one Executor task per sample. Ordering is preserved, and finish / release still wait behind all queued stamping work. Added a per-stroke profiler event with sample count, dab count, estimated stamp footprint, scratch bitmap pixels, segment processing time and touched tile count.
+- `Tiles.kt`: added per-tile pixel versions. Live raster dabs mark only the tiles they actually modify; full-set mutations still mark all extant tiles. Capped-stroke compositing now marks only destination tiles it writes.
+- `GlLayers.kt`: GPU tile textures are retained across live updates. Only changed tiles are uploaded with `GLUtils.texSubImage2D`; new tiles allocate textures and removed tiles are deleted. This replaces the previous behavior that deleted and re-uploaded every tile in a cel whenever its global version changed.
+- `WhatsNew.kt`: release note 118. `PROJECT_MEMORY.md`: recorded diagnostics, implementation and tablet checks.
+- Files: `Engine.kt`, `Tiles.kt`, `GlLayers.kt`, `WhatsNew.kt`, `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected Gradle, workflow, SDK, signing and dependency files untouched. No `.inb` serialization changes.
+- Validation: source review of the worker ordering / drain race, tile version update paths, GL texture create-update-remove lifecycle, and existing full-set invalidation paths; delimiter checks and diff review. ZIP integrity checked. NOT compiled, NOT run on Android; no Android SDK / Gradle wrapper in the environment.
+- Follow-up on the tablet: compare same large brush and path length; inspect live continuity and pen-up redraw; verify texture / pressure / tilt / wet mix, capped opacity, selection clipping, eraser, undo / redo; record a new profiler v2 session and compare `stroke-stamp`, `RenderThread`, GPU p95 and `stroke/stamp-summary` events.
+
 ## 2026-11-29 (15) — Painterly texture quality and sampling
 - AI model: GPT-6
 - Category: Fixed / Changed (no `.inb` format change; existing texture ids and controls are unchanged)

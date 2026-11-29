@@ -16,6 +16,7 @@ import kotlin.math.*
 
 class Tile(val tx: Int, val ty: Int) {
     val bmp: Bitmap = Bitmap.createBitmap(TileCache.T, TileCache.T, Bitmap.Config.ARGB_8888)
+    @Volatile var pixelVersion: Long = 0L
     /** Draws in document coordinates: the tile origin is pre-translated. */
     val cv: Canvas = Canvas(bmp).apply { translate(-tx.toFloat() * TileCache.T, -ty.toFloat() * TileCache.T) }
 }
@@ -56,14 +57,12 @@ class TileSink(private val set: TileSet, private val erase: Boolean, private val
     override fun circle(x: Float, y: Float, r: Float, paint: Paint) {
         synchronized(set) {
             val e = r + 1.5f
-            set.eachTileF(x - e, y - e, x + e, y + e, !erase) { t -> set.noteWrite(t); clipTile(t); t.cv.drawCircle(x, y, r, paint) }
-            set.touch()
+            set.eachTileF(x - e, y - e, x + e, y + e, !erase) { t -> set.noteWrite(t); clipTile(t); t.cv.drawCircle(x, y, r, paint); set.touchTile(t) }
         }
     }
     override fun tip(bmp: Bitmap, rect: RectF, paint: Paint) {
         synchronized(set) {
-            set.eachTileF(rect.left - 1.5f, rect.top - 1.5f, rect.right + 1.5f, rect.bottom + 1.5f, !erase) { t -> set.noteWrite(t); clipTile(t); t.cv.drawBitmap(bmp, null, rect, paint) }
-            set.touch()
+            set.eachTileF(rect.left - 1.5f, rect.top - 1.5f, rect.right + 1.5f, rect.bottom + 1.5f, !erase) { t -> set.noteWrite(t); clipTile(t); t.cv.drawBitmap(bmp, null, rect, paint); set.touchTile(t) }
         }
     }
 }
@@ -80,7 +79,24 @@ class TileSet {
     @Volatile var recorder: StrokeBackup? = null
     fun noteWrite(t: Tile) { recorder?.saveBefore(t) }
 
-    fun touch() { version = TileCache.nextVersion() }
+    /** Full-set mutation (rebuild, restore, transforms): mark every extant tile for a fresh GPU upload. */
+    fun touch() {
+        val v = TileCache.nextVersion()
+        for (t in tiles.values) t.pixelVersion = v
+        version = v
+    }
+
+    /** Live brush dab: only the touched tile needs a GPU texture update. */
+    fun touchTile(tile: Tile) {
+        val v = TileCache.nextVersion()
+        tile.pixelVersion = v
+        version = v
+    }
+
+    val tileCount: Int get() = synchronized(this) { tiles.size }
+    fun forEachTileVersioned(block: (Int, Int, Bitmap, Long) -> Unit) {
+        synchronized(this) { for (t in tiles.values) block(t.tx, t.ty, t.bmp, t.pixelVersion) }
+    }
 
     private fun key(tx: Int, ty: Int): Long = (tx.toLong() shl 32) or (ty.toLong() and 0xFFFFFFFFL)
 
@@ -217,9 +233,9 @@ class TileSet {
                     if (clip != null) { dst.cv.save(); dst.cv.clipPath(clip) }
                     dst.cv.drawBitmap(bmp, (tx * size).toFloat(), (ty * size).toFloat(), p)
                     if (clip != null) dst.cv.restore()
+                    touchTile(dst)
                 }
             }
-            touch()
         }
     }
 

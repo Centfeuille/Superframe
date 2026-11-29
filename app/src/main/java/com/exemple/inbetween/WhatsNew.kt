@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            118, "2026-11-29", "Smoother large-brush rendering",
+            listOf(
+                "Live brush samples are drained in batches instead of scheduling one worker task per sample.",
+                "The GPU compositor now updates only the tile textures touched by a live stroke instead of deleting and uploading every tile in the cel after each change.",
+                "The performance report records per-stroke sample count, dab count, estimated stamp footprint, scratch-bitmap work and segment processing time when profiling is active.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             117, "2026-11-29", "Smoother painterly textures",
             listOf(
                 "Impasto, Sponge and Spray have been redesigned with softer continuous pigment, rounded pores and feathered droplets. Their procedural tiles now use twice the resolution, while preserving the existing texture-scale behavior.",

@@ -210,6 +210,10 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
     constructor(cv: Canvas, b: Brush, argb: Int, seed: Int = 0) : this(CanvasSink(cv), b, argb, seed)
     private val q = FloatArray(24)
     private var cnt = 0; private var begun = false; private var carry = 0f
+    var dabCount: Long = 0; private set
+    var scratchPixels: Long = 0; private set
+    var footprintPixels: Long = 0; private set
+    var segmentNanos: Long = 0; private set
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         isAntiAlias = b.aa > 0.02f
         val c = if (b.erase) Color.BLACK else argb
@@ -264,7 +268,9 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
     fun add(x: Float, y: Float, w: Float, a: Float, tilt: Float = 0f, orientation: Float = 0f) {
         if (cnt == 0) { for (i in 0 until 4) set(i, x, y, w, a, tilt, orientation); cnt = 1; startX = x; startY = y; return }
         System.arraycopy(q, 6, q, 0, 18); set(3, x, y, w, a, tilt, orientation); cnt++
+        val t0 = if (Perf.active) System.nanoTime() else 0L
         segment()
+        if (t0 != 0L) segmentNanos += System.nanoTime() - t0
     }
 
     fun finish() {
@@ -303,12 +309,14 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
     }
 
     private fun dab(x0: Float, y0: Float, w: Float, a: Float, tilt: Float = 0f, orientation: Float = 0f) {
+        dabCount++
         // Dab jitter: the same number of random draws for every dab, before anything can return early, so rebuilding the
         // stroke (same seed, same points) places the same dabs.
         var jx = 0f; var jy = 0f; var js = 0f; var ja = 0f; var jo = 0f
         if (jit) { jx = rng.nextFloat() * 2f - 1f; jy = rng.nextFloat() * 2f - 1f; js = rng.nextFloat() * 2f - 1f; ja = rng.nextFloat() * 2f - 1f; jo = rng.nextFloat() }
         val r = b.size * w / 2f * (1f + b.sizeJitter * js).coerceAtLeast(0.2f)
         if (r < 0.25f) return
+        footprintPixels += (2f * r + 4f).toLong() * (2f * r + 4f).toLong()
         val press = a.coerceIn(0f, 1f)
         var al = flow * press * (1f - b.opacityJitter * jo)
         var x = x0 + jx * r * b.scatter; var y = y0 + jy * r * b.scatter
@@ -339,6 +347,7 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         val ext = if (rotated) r * 1.45f else r // a rotated square reaches further than its radius (a squash only makes it smaller)
         val ox = floor(x - ext).toInt() - margin; val oy = floor(y - ext).toInt() - margin
         val n = ((ceil(2f * ext).toInt() + 2 * margin + 2 + 7) / 8) * 8
+        scratchPixels += n.toLong() * n.toLong()
         val sc = ScratchCache.get(n)
         sc.first.eraseColor(0)
         val cv = sc.second
@@ -686,15 +695,41 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
      */
     @Volatile var onStamped: (() -> Unit)? = null
     private val queued = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pendingLock = Any()
+    private val pending = java.util.ArrayDeque<FloatArray>()
+    private val workerScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastPost = 0L // worker thread only
 
+    /** One worker task drains a batch of pen samples; do not enqueue one Executor Runnable per MotionEvent sample. */
     private fun stampLater(x: Float, y: Float, w: Float, a: Float, tilt: Float, orientation: Float) {
-        queued.incrementAndGet()
-        StrokeWorker.exec.execute {
-            try { stamper.add(x, y, w, a, tilt, orientation) } catch (_: Exception) { }
-            val left = queued.decrementAndGet()
+        synchronized(pendingLock) { pending.addLast(floatArrayOf(x, y, w, a, tilt, orientation)); queued.incrementAndGet() }
+        scheduleDrain()
+    }
+
+    private fun scheduleDrain() {
+        if (workerScheduled.compareAndSet(false, true)) StrokeWorker.exec.execute { drainPending() }
+    }
+
+    private fun drainPending() {
+        while (true) {
+            val batch = ArrayList<FloatArray>(96)
+            val done = synchronized(pendingLock) {
+                if (pending.isEmpty()) {
+                    // Producers take the same lock before enqueueing, so they will observe false and schedule a new drain.
+                    workerScheduled.set(false)
+                    true
+                } else {
+                    repeat(minOf(96, pending.size)) { batch.add(pending.removeFirst()) }
+                    false
+                }
+            }
+            if (done) return
+            for (point in batch) {
+                try { stamper.add(point[0], point[1], point[2], point[3], point[4], point[5]) } catch (_: Exception) { }
+                queued.decrementAndGet()
+            }
             val now = android.os.SystemClock.uptimeMillis()
-            if (left == 0 || now - lastPost > 33L) { lastPost = now; onStamped?.invoke() }
+            if (queued.get() == 0 || now - lastPost > 33L) { lastPost = now; onStamped?.invoke() }
         }
     }
 
@@ -761,6 +796,7 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
         }
         if (b.taperEnd > 0f && n >= 8) tail()
         onWorker { stamper.finish(); sink.endClip(); scratch?.let { entry.compositeFrom(it, b.opacity, clipPath) } }
+        if (Perf.active) Perf.event("stroke", "stamp-summary", "samples ${n / 4}; dabs ${stamper.dabCount}; footprint ${stamper.footprintPixels / 1_000_000f} MP; scratch ${stamper.scratchPixels / 1_000_000f} MP; segment ${stamper.segmentNanos / 1_000_000f} ms; tiles ${entry.tileCount}")
         val raw = buf.copyOf(n)
         val keepRaw = b.tiltRotation > 0f
         return Ink(if (keepRaw) raw else simplify(raw, b.size), color, b, 0, clipRuns?.takeIf { it.isNotEmpty() }, null, null, seed, if (keepRaw) tiltBuf.copyOf(n / 4) else null, if (keepRaw) orientationBuf.copyOf(n / 4) else null)
