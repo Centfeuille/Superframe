@@ -222,8 +222,17 @@ Additional behavior:
 | `MediaSync.kt` | Main-thread owner of audio/video playback start, stop, preroll and drift correction. |
 | `GlLayers.kt` | OpenGL ES layer compositor and ImageReader/EGL frame delivery. |
 | `Editor.kt` | Core data model, undo/redo, frame/layer operations, editor state, brush/eraser presets and canvas view state. |
-| `Keys.kt` | Rebindable hardware-keyboard shortcuts: `KeyAction` / `KeyBindings` (keybinds.json), `handleKey`, and the Settings dialog `KeyboardShortcutsDialog`. |
-| `Canvas.kt` | Canvas rendering, stylus/finger input, drawing, onion / Out of Peg references, tile drawing, grid, perspective overlays and perspective-guide widget bars. |
+| `Keys.kt` | Rebindable hardware-keyboard shortcuts: `KeyAction` / `KeyBindings` (keybinds.json), `handleKey`, and `KeyboardShortcutsPanel` (the Settings > Keyboard page, shown inline in two columns). |
+| `Canvas.kt` | `DrawingCanvas`: the composition of the drawing canvas (creates `CanvasCtx`, assigns the per-composition values, effects, derives previews / ghost / gaps, builds `CanvasFrame`, lays out the `Box`) plus a few small helpers. Split on 2026-11-29 (18); the pieces are below. |
+| `CanvasState.kt` | `CanvasCtx` (all session state of the canvas: pen / vector / perspective gesture state, paints, handlers) and `CanvasFrame` (immutable per-composition values for the draw pass and the overlays). |
+| `CanvasView.kt` | `CanvasCtx` extensions: coordinate conversion (`toDoc`, `toScr`, ...), reference images, Transformation folders and the transform-handle (gizmo) gestures `gDown` / `gMove` / `gUp`. |
+| `CanvasTools.kt` | `CanvasCtx` extensions: vector anchors and zoom, `commitShape`, selection finishing, Warp / Puppet sessions (`wp*`), perspective tool (`pDown`). |
+| `CanvasVectorDraw.kt` | `CanvasCtx` extensions: vector line drawing and live editing, point-edit brush, Reshape, Move anchor, erase and cut. |
+| `CanvasVectorSelect.kt` | `CanvasCtx` extensions: vector selection, Transform / Warp on lines, guide joints, the interpolation preview (`previewStrokes`). |
+| `CanvasPen.kt` | `CanvasCtx` extensions: `penDown` / `penMove` / `penUp` (routes the S Pen to the active tool; kinds are documented in the vector sections). |
+| `CanvasInput.kt` | The three input modifiers of the canvas: `canvasPenInput` (raw MotionEvents, side button), `canvasHoverInput`, `canvasFingerInput` (pan, pinch, scrub, 2-finger tap). |
+| `CanvasDraw.kt` | `DrawScope.drawCanvasContent(frame)`: the main draw pass (page, layers, onion skin, overlays, handles, cues). |
+| `CanvasOverlays.kt` | `BoxScope.CanvasOverlays(frame)`: hover cursor, selection outline, ghost line, perspective panel and dialogs, vector / selection bars. |
 | `Grid.kt` | Shared adaptive grid spacing used by the main canvas and video-mode Behind grid. |
 | `Panels.kt` | Compose UI for tools, brushes, color, timeline, layers, camera/perspective controls and dialogs. |
 | `BrushAssets.kt` | Imported brush stamps and textures: mask PNG library (`filesDir/stamps`), CRC-32 ids, import / decode, texture tiles. |
@@ -257,7 +266,7 @@ Additional behavior:
 3. **Timeline semantics:** Cels have independent per-layer durations. Do not assume all layers share one frame list.
 4. **Undo/redo:** User-visible document mutations should use the existing action pathway (`Cut.record`, `commit` or equivalent).
 5. **Cache invalidation:** Keep `TileSet` operation counts and versions correct. `CelCache` derives from `TileSet.version`. Do not invalidate live-stamped tiles during `commit`; inspect the relevant cache code before changing this pathway.
-6. **Input separation:** `Canvas.kt` has distinct stylus `MotionEvent` and finger-gesture paths. Pointer changes can affect pressure, tilt, hover, pan, zoom and scrubbing.
+6. **Input separation:** `CanvasInput.kt` (used by `DrawingCanvas` in `Canvas.kt`) has distinct stylus `MotionEvent`, hover and finger-gesture paths. Pointer changes can affect pressure, tilt, hover, pan, zoom and scrubbing.
 7. **Import/export round trips:** Test both directions when changing naming, folder interpretation or image placement.
 8. **Testing:** The supplied ZIP contains no test source set or test files. Check the current repository before making claims about automated coverage.
 9. **Known gaps:** Record partial, device-dependent or untested behavior explicitly.
@@ -465,7 +474,7 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-11-15 — Performance changes from the SM-P610 report (see CHANGELOG)
 - `Recovery.snapshot` serializes the cut to memory on the main thread (consistency rule: the cut is only mutated there) and hands the bytes to the single `recovery-io` thread for write, `fsync`, rename and pruning. `Recovery.invalidated` (cut id -> time of the last normal save / clear) lets the writer discard a snapshot that was serialized before that; `snapEdits` is a `ConcurrentHashMap` because the writer removes the entry when a write fails. Never move the serialization itself off the main thread without a consistent copy of the cut.
-- The pen hover cursor is drawn by its own overlay `Canvas` (zIndex 3, no pointer input) at the end of the `DrawingCanvas` `Box`. Do not read `hover`, `fingerTouches`-style high-frequency state inside the big canvas draw lambda unless the redraw is needed anyway.
+- The pen hover cursor is drawn by its own overlay `Canvas` (zIndex 3, no pointer input) in `CanvasOverlays.kt` (the end of the `DrawingCanvas` `Box`). Do not read `hover`, `fingerTouches`-style high-frequency state inside `drawCanvasContent` (`CanvasDraw.kt`) unless the redraw is needed anyway.
 - `buildGlScene` must never call `TileCache.get` for onion cels (UI-thread rebuild): it uses `peekReady` + `OnionWarmup.request` and reads `OnionWarmup.ready`. Layers below the active one still use `TileCache.get` because the displayed GPU frame must really contain them (`GpuLayers.shownK`).
 - `Store.read` keeps an existing `media_assets/<cut>_<layer>.media` of identical length instead of rewriting it from the `.inb` payload.
 - Profiler event log: category `tiles`, events `rebuild-ui` / `rebuild-bg` (>= 8 ms, only while the HUD or a recording is active). Application log: "Startup load: ..." phase timings.
@@ -773,7 +782,7 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 ## 2026-11-26 (2) — Settings (see CHANGELOG)
 - `AppSettings` (`Settings.kt`) holds every user option as Compose state and saves `settings.json` (files dir, temp file + rename); `Editor.load` loads it once. Defaults ARE the previous behaviour, so never change a default without a migration decision. To add an option: property + JSON key + `resetAll` in `AppSettings`, a row in `SettingsUi.kt`, and a plain property read where the behaviour happens (no plumbing through `Editor`).
 - Handedness: `AppSettings.leftHanded` is read directly by the overlay placements (`MainActivity.kt` editor `Row` and overlays, `ViewPopups` / `CameraOverlays` in `Panels.kt`, `VectorInkBar` / `ClipboardBar` in `Canvas.kt`, the side columns in `VectorWidgetBar`). `Modifier.toolSidePadding(w)` is the padding that clears the tool panel on its current side. Any NEW hand-placed overlay must pick its side from `leftHanded` (and a NEW element on the tool panel's side must use `toolSidePadding`), or it will land under the panel when mirrored. The timeline, top bar and centre-aligned bars are not mirrored.
-- Gesture / timing / cue options are read in the finger handler and draw lambdas of `Canvas.kt` and in the timeline hold / marquee code of `Panels.kt` (`AppSettings.celHoldMs`, `doubleTouchMs`, `tapSlopPx`, `twoFingerTap`, `threeFingerScrub`, `pinchReset`, `onePan`, `cueTouchRings`, `cueEdgeGlow`, `cueNewFramePull`, `cueHoverCursor`). `CEL_HOLD_MS`, `MULTI_GAP_MS` and `TAP_SLOP_PX` remain as the defaults.
+- Gesture / timing / cue options are read in the finger handler (`CanvasInput.kt`), the draw pass (`CanvasDraw.kt`) and in the timeline hold / marquee code of `Panels.kt` (`AppSettings.celHoldMs`, `doubleTouchMs`, `tapSlopPx`, `twoFingerTap`, `threeFingerScrub`, `pinchReset`, `onePan`, `cueTouchRings`, `cueEdgeGlow`, `cueNewFramePull`, `cueHoverCursor`). `CEL_HOLD_MS`, `MULTI_GAP_MS` and `TAP_SLOP_PX` remain as the defaults.
 - Startup: `App` opens `AppSettings.lastCutId` once per process when `openLastCut` is on (`Editor.autoOpenDone`; skipped after an incomplete previous launch or with recovery pending). `confirmDestructive` (default off) guards Cut deletion (`Editor.pendingDelete`, dialog in `MenuScreen`) and a history-clearing Cut resize (`CutSettingsPanel`).
 - Not built yet: pen-button mapping, pen-vs-finger drawing choice, UI scale, toolbar customisation, tooltips switch, light / dark theme, haptics, number-entry choice, timeline-selection default, auto-hide panels, presets, settings export / import.
 - Unverified: not compiled, not run on a device.
@@ -834,7 +843,7 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - Linked lines: `VectorJunctions.expandSelection` / `Canvas.vecExpandLinked` (called by `vecSelect`) select the whole tree when one line is wholly selected. `joinLinkedEnds` makes the joint a plain in-between point with one number and does NOT pass end identities to the outer ends (pairing in interpolation is by shared numbers, one to one). Not compiled or run.
 
 ## 2026-11-27 (12) — Build fix (see CHANGELOG)
-- `vecSelect`, `vecExpandLinked` and the other `vec*` helpers in `Canvas.kt` are LOCAL functions of `DrawingCanvas`: declare a helper above every function that calls it, or the build fails with "Unresolved reference". Not compiled or run.
+- (Obsolete since 2026-11-29 (18).) The `vec*` helpers (`vecSelect`, `vecExpandLinked`, ...) used to be LOCAL functions of `DrawingCanvas` that had to be declared above their callers. They are now `CanvasCtx` extension functions in the `CanvasVector*.kt` / `CanvasTools.kt` files, where the order does not matter.
 
 ## 2026-11-28 — Shape flip bar, switchable bars, finer vector eraser (see CHANGELOG)
 - `VectorWidgetBar`: with the interpolation preview up (`ed.vecMode == 3`) the selection bar and the drag bar are both shown for the Selection tool AND the drag tool; `BarSwitch` outlines the active one (`ed.tool == 2` selection, `0` drag), dims the other and flips on a tap. In the drag tool `pointBar` is therefore true too (`pointBar = selActive || bothBars`); keep that in mind when adding conditions on `pointBar` / `prevBar`. The Displace buttons are removed from the UI; the Displace code (`ed.vecDisplace*`, `displaceSelection`) is now unreachable and can be deleted in a separate step.
@@ -903,4 +912,17 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - `CutBrowser.kt` no longer imports Material's `AlertDialog`, so its rename dialog uses the immersive `AlertDialog` of `ImmersiveDialog.kt` like every other dialog (the explicit import would win and bring the system bars back).
 - Still unreferenced and left in place on purpose: the properties `Editor.shakeSel` / `shakeLen` / `shakeAxis` (legacy playhead shake) and the constants `ANCHOR_COLORS` / `ANCHOR_NAMES` (Vector.kt).
 - README refreshed: media layers are implemented (no longer "planned"), vector layers, Settings and the `.inb` V30 reader are described, and the profiler section moved above Project files.
-- Largest remaining health item: `DrawingCanvas` in `Canvas.kt` is a single composable of roughly 3,000 lines; splitting it is a separate, approved refactor. There are no automated tests. Not compiled or run.
+- Largest remaining health item: `DrawingCanvas` in `Canvas.kt` is a single composable of roughly 3,000 lines (split on 2026-11-29 (18), see below). There are no automated tests. Not compiled or run.
+
+## 2026-11-29 (18) — DrawingCanvas split into a state holder and extension files (see CHANGELOG)
+- Why: `DrawingCanvas` was one composable of about 3,000 lines with about 100 `remember`ed values and 97 local functions (hence the old "declare a helper above its caller" build errors) and its local helpers were rebuilt on every recomposition.
+- Now: `Canvas.kt` (about 310 lines) holds only the composition. All gesture / editing state lives in `CanvasCtx` (`remember(ed) { CanvasCtx(ed, cut) }`, `cv.cut = cut` every composition) and the 97 former local functions are `internal fun CanvasCtx.name(...)` in `CanvasView` / `CanvasTools` / `CanvasVectorDraw` / `CanvasVectorSelect` / `CanvasPen`. The Box content is split into `CanvasInput.kt` (three `Modifier.canvas...Input(cv)`), `CanvasDraw.kt` (`DrawScope.drawCanvasContent(frame)`) and `CanvasOverlays.kt` (`BoxScope.CanvasOverlays(frame)`). Function bodies were moved verbatim.
+- Rules for future work on the canvas:
+  1. A new gesture / edit function is an `internal fun CanvasCtx.name(...)` in the matching file. Order does not matter any more.
+  2. New session state is a member of `CanvasCtx`: `var x by mutableStateOf(...)` when a change must recompose or redraw, a plain `val` for arrays, handles and caches. Do not add `remember` for gesture state to `DrawingCanvas`.
+  3. A value derived on every composition that the draw pass or overlays need (previews, ghost data, GPU plan) is a `val` of `CanvasFrame` and is passed in the `CanvasFrame(...)` call in `DrawingCanvas`. A value the gesture functions need is a `var` field of `CanvasCtx` assigned at the top of `DrawingCanvas` (`dw`, `dh`, `sgx`, `sgy`, `fit`, `cx`, `cy`, `vecCtx`, `view`, `scope`, `folderSel`, `selRect`). Fields cannot be smart-cast: copy a nullable one into a local first (see `gBox` and `folderSel`).
+  4. High-frequency state stays out of composition: `ghostStep` is a getter on `CanvasFrame` so it is read in the draw pass only; `hover` is read in its own overlay `Canvas`.
+  5. `rot`, `drawPoly`, `PerspectiveIconButton` and `curveNearest` are `internal` (were `private`) because they are used from the new files.
+- Behaviour notes: the functions now read the latest values (fields) instead of the ones captured by the composition they were created in; `selModHeld` is still reset on every composition (as before); the helpers are no longer rebuilt on each recomposition.
+- Verification (no compiler here): every line of the old `Canvas.kt` appears in the new files (only header, wrapper and assignment lines differ), brace balance, a heuristic unresolved-name check and a check that nothing extracted still uses a local of `DrawingCanvas`. Not compiled or run.
+- Still large: `drawCanvasContent` (about 470 lines, one draw pass sharing its locals), `canvasFingerInput` (about 210 lines) and `penDown` / `penUp`. Splitting the draw pass further is the next step if it is wanted.
