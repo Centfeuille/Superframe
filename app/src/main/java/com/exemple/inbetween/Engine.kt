@@ -526,7 +526,7 @@ object CelCache {
             for (layer in cut.layers) {
                 if (!layer.visible || layer.kind == 2 || layer.kind == 3 || layer.kind == 5 || layer.isGroup) continue
                 val cel = layer.drawCel(t) ?: continue
-                if (cel.strokes.isNotEmpty() && seen.put(cel.strokes, true) == null) sum += TileCache.peek(cel.strokes)?.bytes ?: (cut.w.toLong() * cut.h.toLong() * 4L)
+                if (cel.strokes.isNotEmpty() && seen.put(cel.strokes, true) == null) sum += TileCache.peek(cel.strokes)?.approxBytes ?: (cut.w.toLong() * cut.h.toLong() * 4L)
             }
             return sum
         }
@@ -544,6 +544,51 @@ object CelCache {
             }
         }
     }
+    /** The frame [k] steps after [t] inside the playback window [a, b] (wrapping, like the playback clock). */
+    private fun stepIn(t: Int, k: Int, a: Int, b: Int): Int { val span = (b - a + 1).coerceAtLeast(1); return a + ((t - a + k) % span + span) % span }
+
+    private fun playCels(cut: Cut, t: Int): List<SnapshotStateList<Ink>> {
+        val out = ArrayList<SnapshotStateList<Ink>>(); val seen = java.util.IdentityHashMap<Any, Boolean>()
+        for (l in cut.layers) {
+            if (!l.visible || l.kind == 2 || l.kind == 3 || l.kind == 5 || l.isGroup) continue
+            val c = l.drawCel(t) ?: continue
+            if (c.strokes.isNotEmpty() && seen.put(c.strokes, true) == null) out.add(c.strokes)
+        }
+        return out
+    }
+
+    /**
+     * Playback look-ahead: builds the drawings of the frames after [from] inside the playback window [a, b], nearest first, up to [ahead] frames (about a second) and
+     * while their tiles fit in 60 % of the tile budget (a window bigger than the cache only evicts what it just built). Runs on the caller's background thread and stops
+     * between cels when [cancelled] says so. Returns how many frames, counted from [from], are ready in a row.
+     */
+    fun prefetchWindow(cut: Cut, from: Int, a: Int, b: Int, ahead: Int, cancelled: () -> Boolean): Int {
+        val cap = TileCache.budget * 6L / 10L
+        var used = 0L; var ready = 0; var unbroken = true
+        val known = ArrayList<Long>()
+        val counted = java.util.IdentityHashMap<Any, Boolean>()
+        for (k in 0..ahead) {
+            if (cancelled()) return ready
+            val t = stepIn(from, k, a, b)
+            val cels = playCels(cut, t)
+            var frameBytes = 0L
+            for (s in cels) if (counted.put(s, true) == null) {
+                val have = TileCache.peek(s)?.approxBytes
+                if (have != null) known.add(have)
+                frameBytes += have ?: (if (known.isEmpty()) cut.w.toLong() * cut.h.toLong() * 4L else known.sum() / known.size)
+            }
+            if (k == 0 && frameBytes > TileCache.budget) return 0 // one frame does not fit: drawn layer by layer on demand
+            used += frameBytes
+            if (k > 0 && used > cap) break
+            for (s in cels) { if (cancelled()) return ready; try { TileCache.get(s) } catch (_: Throwable) { unbroken = false } }
+            if (unbroken && frameReady(cut, t)) ready++ else unbroken = false
+        }
+        return ready
+    }
+
+    /** True when the next [n] frames from [from] (inside the window [a, b]) are all ready. Never waits for a rebuild. */
+    fun windowReady(cut: Cut, from: Int, a: Int, b: Int, n: Int): Boolean { for (k in 0 until n) if (!frameReady(cut, stepIn(from, k, a, b))) return false; return true }
+
     /** True when all visible raster cels for this tick are ready. Oversized frames are rendered on demand, still in order. */
     fun frameReady(cut: Cut, t: Int): Boolean {
         val seen = java.util.IdentityHashMap<Any, Boolean>()
@@ -551,7 +596,7 @@ object CelCache {
         for (layer in cut.layers) {
             if (!layer.visible || layer.kind == 2 || layer.kind == 3 || layer.kind == 5 || layer.isGroup) continue
             val cel = layer.drawCel(t) ?: continue
-            if (cel.strokes.isNotEmpty() && seen.put(cel.strokes, true) == null) needed += TileCache.peek(cel.strokes)?.bytes ?: (cut.w.toLong() * cut.h.toLong() * 4L)
+            if (cel.strokes.isNotEmpty() && seen.put(cel.strokes, true) == null) needed += TileCache.peek(cel.strokes)?.approxBytes ?: (cut.w.toLong() * cut.h.toLong() * 4L)
         }
         if (needed > TileCache.budget) return true // Can't retain the whole frame: canvas will draw each layer sequentially.
         return cut.layers.all { l ->

@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            121, "2026-11-29", "Faster start and steadier playback",
+            listOf(
+                "The app no longer reads every cut when it starts: the cut list is built from small headers and cached thumbnails, and a cut is read only when you open it (the list shows “Opening the cut…”). Heavy cuts no longer stall the start or trigger “not responding”.",
+                "Playback prepares the next second of drawings in the background, starts once the first frames are ready, and pauses with “Buffering” instead of skipping if the drawings fall behind.",
+                "Fixed a freeze during playback: the UI could wait for a cel that was still being rebuilt, and the tile cache could evict a cel while it was being built.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             120, "2026-11-29", "Trajectory lines, Reshape and preview fixes",
             listOf(
                 "Camera layers and Transformation folders show their path on the canvas: a dotted line from the original position to the centre now, coloured segments between position keys and a tick on every frame (even ticks = linear, bunched ticks = ease in / out). Tap the line to select it.",

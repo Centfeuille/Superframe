@@ -251,6 +251,14 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
     private val redoStack = ArrayDeque<Any>()
 
     var thumb by mutableStateOf<ImageBitmap?>(null)
+    /** A list entry made from the file header only: no layers were read, [Editor.openCut] loads it. Never saved ([Store.save] refuses). */
+    var stub = false
+    var stubLayers = 0; var stubFrames = 0
+    /** The details line of the Cut list: size, fps, dpi and (when known) layers and frames. */
+    fun detailLine(): String {
+        val base = "${w}×${h} · $fps fps · $dpi dpi"
+        return if (!stub) "$base · ${layers.count { !it.isGroup }} layers · ${total()} frames" else if (stubLayers > 0) "$base · $stubLayers layers · $stubFrames frames" else base
+    }
     fun refreshThumb() { thumb = runCatching { val (ow, oh) = outSize(this); renderBitmap(this, 0, 320, (320 * oh / ow).coerceAtLeast(1)).asImageBitmap() }.getOrNull() }
 
     val layer: Layer? get() = layerById(layerId)?.takeIf { !it.isGroup }
@@ -1143,25 +1151,67 @@ class Editor : ViewModel() {
         AppSettings.load(dir); timelineH = AppSettings.timelineHeightDp // Settings.kt: default timeline height; the other options are read where they act
         timelineSelectMode = AppSettings.defTimelineSelect; rippleRetime = AppSettings.defRipple; vecMergeRadius = AppSettings.defMergeRadius; vecTipSens = AppSettings.defTipSens // Settings > Timeline / Vector defaults
         val t1 = android.os.SystemClock.elapsedRealtime()
-        cuts.addAll(Store.load(dir, context))
+        dirRef = dir; ctxRef = context?.applicationContext
+        cuts.addAll(Store.loadStubs(dir)) // header only: heavy Cuts are read when opened, not at startup
         library.load(dir)
         val t2 = android.os.SystemClock.elapsedRealtime()
-        // Thumbnails replay strokes (18.7 s for 7 cuts in the report): done in the background, the list shows them as they arrive.
+        // Thumbnails: the cached PNG next to each Cut when it is current; a Cut without one is read once in the background (one at a time, after the screen is up),
+        // its thumbnail made and cached, and the Cut dropped again. The list shows them as they arrive.
         val toThumb = cuts.toList()
-        Thread({ toThumb.forEach { c -> runCatching { c.refreshThumb() } } }, "cut-thumbnails").also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY }.start()
+        Thread({
+            Thread.sleep(800)
+            for (c in toThumb) runCatching {
+                if (!c.stub) { c.refreshThumb(); return@runCatching }
+                val cached = Store.loadThumb(dir, c.id)
+                if (cached != null) { c.thumb = cached; return@runCatching }
+                Thread.sleep(300)
+                val full = Store.readFull(dir, c.id, ctxRef)
+                full.refreshThumb()
+                c.thumb = full.thumb
+                Store.saveThumb(dir, full)
+            }
+        }, "cut-thumbnails").also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY }.start()
         val t3 = android.os.SystemClock.elapsedRealtime()
         recoveryPending = runCatching { Recovery.pending(dir) }.getOrDefault(emptyList())
         CrashDiagnostics.log("INFO", "Startup load: brushes/palettes ${t1 - t0} ms, ${cuts.size} cut(s) read ${t2 - t1} ms, thumbnails started (background) ${t3 - t2} ms, recovery check ${android.os.SystemClock.elapsedRealtime() - t3} ms")
     }
     /** Drops a pending selection transform, the selection and the vector point selection (their pixels / masks / points are in the old document coordinates). */
     fun dropPendingTransform() { xform?.let { it.entry.count = Int.MAX_VALUE; it.entry.pinned = false }; xform = null; sel = null; vecSel = emptySet(); vecSelCels = emptyList() }
-    fun saveAll(dir: File) { cuts.forEach { Store.save(dir, it); Recovery.afterSave(dir, it) }; persistBrushes() }
+    fun saveAll(dir: File) { cuts.filter { !it.stub }.forEach { Store.save(dir, it); Recovery.afterSave(dir, it) }; persistBrushes() } // an entry that was never opened has nothing to save
+
+    private var dirRef: File? = null
+    private var ctxRef: Context? = null
+    /** A Cut is being read for [openCut] (the list shows it). */
+    var opening by mutableStateOf(false)
+    var openError by mutableStateOf<String?>(null)
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Opens a Cut. A list entry that was never opened is read completely on a background thread first (the list stays responsive) and replaced by the full Cut. */
+    fun openCut(c: Cut) {
+        if (!c.stub) { open = c; return }
+        if (opening) return
+        val dir = dirRef ?: return
+        opening = true; openError = null
+        Thread({
+            val result = runCatching { Store.readFull(dir, c.id, ctxRef) }
+            mainHandler.post {
+                opening = false
+                val full = result.getOrNull()
+                if (full == null) openError = "Couldn't open “${c.name}”: ${result.exceptionOrNull()?.message ?: "the file could not be read"}"
+                else {
+                    full.thumb = c.thumb
+                    val i = cuts.indexOfFirst { it.id == c.id }
+                    if (i >= 0) cuts[i] = full else cuts.add(full)
+                    open = full
+                }
+            }
+        }, "cut-open").start()
+    }
     fun close(dir: File) {
         clearMulti(); cutDraft = null; miniTl = false; miniLayers = false
         xform?.let { it.entry.count = Int.MAX_VALUE; it.entry.pinned = false }; xform = null; sel = null // drop any pending transform (tiles rebuild)
-        open?.let { it.playing = false; Store.save(dir, it); Recovery.afterSave(dir, it); it.refreshThumb() }; open = null
+        open?.let { it.playing = false; Store.save(dir, it); Recovery.afterSave(dir, it); it.refreshThumb(); runCatching { Store.saveThumb(dir, it) } }; open = null
     }
-    fun remove(c: Cut, dir: File) { cuts.remove(c); File(dir, "cut_${c.id}.inb").delete(); Recovery.clear(dir, c.id); library.forget(c.id, dir) }
+    fun remove(c: Cut, dir: File) { cuts.remove(c); File(dir, "cut_${c.id}.inb").delete(); File(dir, "cut_${c.id}.meta").delete(); Store.thumbFile(dir, c.id).delete(); Recovery.clear(dir, c.id); library.forget(c.id, dir) }
 }
 
 /**

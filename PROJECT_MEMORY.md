@@ -933,3 +933,8 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - Reshape on the preview: offsets come from `lineOffsetsPoints` (exact per control point, from `CanvasCtx.vecRsOrig` = original points + inserted handles via `VectorBrush.apply(onInsert)`); `lineOffsetsBetween` (arc-length pairing) is only the fallback. This SUPERSEDES the note that `vecRsUp` uses `lineOffsetsBetween`. `Editor.vecReshapeLive` is honoured only while `vecRsCur != null`.
 - Unverified: not compiled, not run on a device.
 - Pen kinds: 30 = Reshape on the preview, 31 = Move anchor, 33 = trajectory line, 34 = vector Warp / Puppet (`vwpDown`). Never reuse a kind: the first matching `when` branch in `penMove` / `penUp` wins (kind 30 was shared by Warp and Reshape, which broke every vector Warp / Puppet drag).
+
+## 2026-11-29 (20) — Lazy cut loading and playback buffering (see CHANGELOG)
+- `Editor.cuts` holds STUBS at startup (`Cut.stub`, header + `.meta` only). Open a cut with `Editor.openCut`, never `ed.open = c` for a list entry. Never save / pack / render a stub (`Store.save` throws). Sidecars next to each `.inb`: `cut_<id>.meta` ("layers frames"), `cut_<id>.thumb.png`.
+- `TileSet.sync` holds the set lock for a whole rebuild: UI-thread code must not call anything `synchronized` on a TileSet (`bytes`, `forEachTile`, `tileBounds`...) for a set that may be building; use `approxBytes`, `building`, `count`. `TileCache.trim` must skip `building` sets.
+- Playback: `MainActivity` clock = pre-roll -> run -> re-buffer; look-ahead by `CelCache.prefetchWindow` (window-aware, 60 % of the tile budget).

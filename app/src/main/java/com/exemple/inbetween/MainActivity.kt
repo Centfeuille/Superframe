@@ -188,7 +188,7 @@ fun App(ed: Editor, previousStartup: String? = null, autoOpenLast: Boolean = tru
         if (!ed.autoOpenDone) {
             ed.autoOpenDone = true
             if (autoOpenLast && AppSettings.openLastCut && ed.open == null && ed.recoveryPending.isEmpty()) {
-                ed.cuts.firstOrNull { it.id == AppSettings.lastCutId }?.let { ed.open = it }
+                ed.cuts.firstOrNull { it.id == AppSettings.lastCutId }?.let { ed.openCut(it) }
             }
         }
     }
@@ -220,7 +220,7 @@ fun MenuScreen(ed: Editor, previousStartup: String? = null) {
         if (uri != null) scope.launch {
             val c = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)!!.use { Store.unpack(it, ctx.filesDir, ctx) } }.getOrNull() }
             if (c == null) note = "Couldn't read that file."
-            else { c.refreshThumb(); ed.cuts.add(c); Store.save(ctx.filesDir, c); note = "Imported “${c.name}”." }
+            else { c.refreshThumb(); ed.cuts.add(c); Store.save(ctx.filesDir, c); runCatching { Store.saveThumb(ctx.filesDir, c) }; note = "Imported “${c.name}”." }
         }
     }
     // New cut from an image sequence (several numbered images, or one ZIP laid out like the image-sequence export).
@@ -230,14 +230,14 @@ fun MenuScreen(ed: Editor, previousStartup: String? = null) {
             val result = withContext(Dispatchers.IO) { runCatching { cutFromImageSequence(ctx, uris, ed.cuts.size + 1) } }
             val c = result.getOrNull()
             if (c == null) note = "Couldn't build a cut from those files."
-            else { c.refreshThumb(); ed.cuts.add(c); Store.save(ctx.filesDir, c); note = "Created “${c.name}” from ${c.total()} frames." }
+            else { c.refreshThumb(); ed.cuts.add(c); Store.save(ctx.filesDir, c); runCatching { Store.saveThumb(ctx.filesDir, c) }; note = "Created “${c.name}” from ${c.total()} frames." }
         }
     }
     val exportPick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val c = pending
         if (uri != null && c != null) scope.launch {
             note = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { Store.pack(c, it) }; "Exported “${c.name}”." }
+                runCatching { val full = if (c.stub) Store.readFull(ctx.filesDir, c.id, ctx.applicationContext) else c; ctx.contentResolver.openOutputStream(uri)!!.use { Store.pack(full, it) }; "Exported “${c.name}”." }
                     .getOrElse { "Export failed: ${it.message}" }
             }
         }
@@ -446,8 +446,9 @@ fun EditorScreen(ed: Editor, cut: Cut) {
         withContext(Dispatchers.IO) { ReferenceBitmapCache.removeMissing(); refs.forEach { (_, path) -> ReferenceBitmapCache.get(path) } }
         refs.forEach { (layer, _) -> layer.imageRevision++ }
     }
-    // Real-time playback clock: media audio/video must not wait for raster-cache preparation.
-    // Prefetch stays asynchronous; if a drawing cel is late, the playhead does not slow down.
+    // Playback clock with buffering. Drawings are prepared off the UI thread a second ahead (CelCache.prefetchWindow, inside the playback window and the tile budget).
+    // Pre-roll: the clock, audio and video start once the first few drawings are ready. If the drawings later fall behind for more than 0.3 s the clock and the media
+    // pause ("Buffering"), the window fills, and playback continues from the same frame. Light Cuts never wait: everything is ready at once.
     LaunchedEffect(cut.playing, cut.fps) {
         CelCache.budget = if (cut.playing) 256L shl 20 else 96L shl 20
         ed.buffering = false
@@ -456,40 +457,62 @@ fun EditorScreen(ed: Editor, cut: Cut) {
             val b = cut.lastTick().coerceAtLeast(a)
             val span = (b - a + 1).coerceAtLeast(1)
             val fps = cut.fps.coerceAtLeast(1)
-            val startFrame = if (cut.time in a..b) cut.time else a
+            val ahead = fps.coerceIn(6, 30)
+            val prerollFrames = (fps / 3).coerceIn(2, 8)
+            var startFrame = if (cut.time in a..b) cut.time else a
             val requestedFrame = java.util.concurrent.atomic.AtomicInteger(startFrame)
             val prefetchJob = launch(Dispatchers.Default) {
-                var requested = Int.MIN_VALUE
                 while (isActive && cut.playing) {
                     val now = requestedFrame.get()
-                    if (now != requested) {
-                        CelCache.prefetch(cut, now, 2)
-                        requested = now
-                    }
-                    delay(12)
+                    CelCache.prefetchWindow(cut, now, a, b, ahead) { !isActive || !cut.playing || requestedFrame.get() != now }
+                    var waited = 0 // until the playhead moves; briefly, when the window could not be completed (budget)
+                    while (isActive && cut.playing && requestedFrame.get() == now && waited < 40) { delay(4); waited += 4 }
                 }
             }
             try {
-            // Preroll audio / video under the playhead and start them together, then anchor the clock.
-            // Drawing prefetch (launched above) runs meanwhile. See MediaSync.
-            MediaSync.begin(startFrame, fps)
-            val startNanos = System.nanoTime()
-            var lastTarget = Int.MIN_VALUE
-            while (cut.playing) {
-                val elapsedNanos = (System.nanoTime() - startNanos).coerceAtLeast(0L)
-                val elapsedFrames = elapsedNanos * fps.toLong() / 1_000_000_000L
-                val target = a + ((startFrame - a + elapsedFrames) % span).toInt()
-                if (target != lastTarget) {
-                    cut.time = target
-                    requestedFrame.set(target)
-                    ed.buffering = !CelCache.frameReady(cut, target)
-                    MediaSync.tick(target, fps)
-                    lastTarget = target
+                var waitedMs = 0
+                ed.buffering = !CelCache.windowReady(cut, startFrame, a, b, prerollFrames)
+                while (cut.playing && waitedMs < 5000 && !CelCache.windowReady(cut, startFrame, a, b, prerollFrames)) { delay(25); waitedMs += 25 }
+                ed.buffering = false
+                if (cut.playing) {
+                    // Preroll audio / video under the playhead and start them together, then anchor the clock. See MediaSync.
+                    MediaSync.begin(startFrame, fps)
+                    var startNanos = System.nanoTime()
+                    var lastTarget = Int.MIN_VALUE
+                    var lateSinceMs = 0L
+                    while (cut.playing) {
+                        val elapsedNanos = (System.nanoTime() - startNanos).coerceAtLeast(0L)
+                        val elapsedFrames = elapsedNanos * fps.toLong() / 1_000_000_000L
+                        val target = a + ((startFrame - a + elapsedFrames) % span).toInt()
+                        if (target != lastTarget) {
+                            cut.time = target
+                            requestedFrame.set(target)
+                            val ready = CelCache.frameReady(cut, target)
+                            ed.buffering = !ready
+                            MediaSync.tick(target, fps)
+                            lastTarget = target
+                            val nowMs = System.nanoTime() / 1_000_000L
+                            if (ready) lateSinceMs = 0L else if (lateSinceMs == 0L) lateSinceMs = nowMs
+                            if (lateSinceMs != 0L && nowMs - lateSinceMs > 300L) {
+                                // The drawings cannot keep up: stop the clock and the media, let the window fill (at most 8 s), then go on from this frame.
+                                MediaSync.stop()
+                                ed.buffering = true
+                                var w = 0
+                                while (cut.playing && w < 8000 && !CelCache.windowReady(cut, target, a, b, prerollFrames)) { delay(40); w += 40 }
+                                ed.buffering = false
+                                if (!cut.playing) break
+                                startFrame = target
+                                MediaSync.begin(startFrame, fps)
+                                startNanos = System.nanoTime()
+                                lastTarget = Int.MIN_VALUE; lateSinceMs = 0L
+                                continue
+                            }
+                        }
+                        val nextBoundary = (elapsedFrames + 1L) * 1_000_000_000L / fps
+                        val remaining = nextBoundary - (System.nanoTime() - startNanos)
+                        delay((remaining / 1_000_000L).coerceIn(1L, 8L))
+                    }
                 }
-                val nextBoundary = (elapsedFrames + 1L) * 1_000_000_000L / fps
-                val remaining = nextBoundary - (System.nanoTime() - startNanos)
-                delay((remaining / 1_000_000L).coerceIn(1L, 8L))
-            }
             } finally {
                 MediaSync.stop()
                 prefetchJob.cancel()

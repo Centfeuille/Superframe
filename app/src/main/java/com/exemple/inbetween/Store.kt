@@ -1,6 +1,9 @@
 package com.example.inbetween
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.net.Uri
 import android.content.Context
 import java.io.*
@@ -48,9 +51,40 @@ object Store {
     private const val V12 = 0x494E423C // V12: cloned frames store a link to the cel whose drawing they share
 
     fun save(dir: File, c: Cut) {
+        check(!c.stub) { "A list entry that was never opened has no content and must not be saved" } // would overwrite the real file with an empty cut
         val tmp = File(dir, "cut_${c.id}.tmp")
         tmp.outputStream().use { write(c, it) }
         tmp.renameTo(File(dir, "cut_${c.id}.inb"))
+        runCatching { File(dir, "cut_${c.id}.meta").writeText("${c.layers.count { !it.isGroup }} ${c.total()}") } // what the Cut list shows without reading the Cut
+    }
+
+    /** Renames a saved Cut. A list entry that was never opened is read, renamed and written back from a temporary copy (the entry itself stays light). */
+    fun saveRenamed(dir: File, c: Cut, context: Context? = null) {
+        if (!c.stub) { save(dir, c); return }
+        val full = readFull(dir, c.id, context)
+        full.name = c.name
+        save(dir, full)
+    }
+
+    /** Reads one saved Cut completely. */
+    fun readFull(dir: File, id: Long, context: Context? = null): Cut =
+        File(dir, "cut_$id.inb").inputStream().use { read(it, mediaRoot = dir, context = context) }
+
+    fun thumbFile(dir: File, id: Long) = File(dir, "cut_$id.thumb.png")
+
+    /** The Cut's list thumbnail, kept as a small PNG so the list can show it without reading the Cut. */
+    fun saveThumb(dir: File, c: Cut) {
+        val bmp = c.thumb?.asAndroidBitmap() ?: return
+        val tmp = File(dir, "cut_${c.id}.thumb.tmp")
+        tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        tmp.renameTo(thumbFile(dir, c.id))
+    }
+
+    /** The cached thumbnail when it is at least as new as the saved Cut, else null. */
+    fun loadThumb(dir: File, id: Long): ImageBitmap? {
+        val f = thumbFile(dir, id); val inb = File(dir, "cut_$id.inb")
+        if (!f.isFile || f.lastModified() + 2000L < inb.lastModified()) return null
+        return android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap()
     }
 
     private fun wv(o: DataOutputStream, v: Int) {
@@ -484,6 +518,31 @@ object Store {
             }
         }
         return null
+    }
+
+    /**
+     * The Cut list at startup: one light entry per saved Cut, made from the file header only (name, size, fps, dpi) and the small .meta sidecar (layers, frames).
+     * The content is read when the Cut is opened ([Editor.openCut]); reading every Cut completely used to block startup (and caused "not responding") with heavy Cuts.
+     */
+    fun loadStubs(dir: File): List<Cut> =
+        (dir.listFiles() ?: emptyArray()).filter { it.name.startsWith("cut_") && it.name.endsWith(".inb") }
+            .mapNotNull { f -> runCatching { readStub(dir, f) }.getOrNull() }.sortedBy { it.id }
+
+    private fun readStub(dir: File, f: File): Cut? {
+        DataInputStream(BufferedInputStream(f.inputStream(), 1024)).use { i ->
+            val magic = i.readInt()
+            if ((magic ushr 8) != 0x494E42) return null
+            val id = i.readLong(); val name = i.readUTF(); val fps = i.readInt(); val w = i.readInt(); val h = i.readInt(); val dpi = i.readInt()
+            if (w < 1 || h < 1 || fps < 1) return null
+            val c = Cut(name, fps, w, h, dpi, id)
+            c.stub = true
+            val meta = File(dir, "cut_$id.meta")
+            if (meta.isFile && meta.lastModified() + 2000L >= f.lastModified()) runCatching {
+                val p = meta.readText().trim().split(' ')
+                c.stubLayers = p[0].toInt(); c.stubFrames = p[1].toInt()
+            }
+            return c
+        }
     }
 
     fun load(dir: File, context: Context? = null): List<Cut> =

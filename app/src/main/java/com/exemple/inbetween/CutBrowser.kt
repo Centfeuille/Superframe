@@ -157,6 +157,8 @@ fun CutBrowser(ed: Editor, onExport: (Cut) -> Unit, modifier: Modifier = Modifie
                 Spacer(Modifier.weight(1f))
                 TextButton({ lib.grid = !lib.grid; lib.save(st.dir) }) { Text(if (lib.grid) "Layout: grid" else "Layout: list") }
             }
+            if (ed.opening) Text("Opening the cut…", fontSize = 13.sp, color = Color(0xFFFFC107), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            ed.openError?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFF8A80), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
             val root = lib.cutsIn(ed.cuts, 0L)
             LazyColumn(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { st.listRect = it.boundsInRoot() }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(lib.folders.toList(), key = { "f${it.id}" }) { f -> FolderSection(f, st, onExport, onRenameCut) { renameFolder = f } }
@@ -173,7 +175,7 @@ fun CutBrowser(ed: Editor, onExport: (Cut) -> Unit, modifier: Modifier = Modifie
     }
     renameCut?.let { c ->
         RenameDialog("Rename cut", c.name, { renameCut = null }) { n ->
-            if (n.isNotBlank() && n != c.name) { c.name = n; scope.launch(Dispatchers.IO) { runCatching { Store.save(st.dir, c) } } } // the name is stored in the cut's own file
+            if (n.isNotBlank() && n != c.name) { c.name = n; scope.launch(Dispatchers.IO) { runCatching { Store.saveRenamed(st.dir, c, ctx.applicationContext) } } } // the name is stored in the cut's own file
             renameCut = null
         }
     }
@@ -239,7 +241,7 @@ private fun CutRow(c: Cut, st: BrowserState, onExport: (Cut) -> Unit, onRename: 
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E2E36))
             .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
             .dragToFolder(c, st, origin)
-            .clickable { st.ed.open = c }.padding(12.dp),
+            .clickable { st.ed.openCut(c) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(112.dp).aspectRatio(c.w.toFloat() / c.h).clip(RoundedCornerShape(6.dp)).background(Color.White)) {
@@ -248,7 +250,7 @@ private fun CutRow(c: Cut, st: BrowserState, onExport: (Cut) -> Unit, onRename: 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(c.name, style = MaterialTheme.typography.titleMedium)
-            Text("${c.w}×${c.h} · ${c.fps} fps · ${c.dpi} dpi · ${c.layers.count { !it.isGroup }} layers · ${c.total()} frames", fontSize = 13.sp, color = Color.Gray)
+            Text(c.detailLine(), fontSize = 13.sp, color = Color.Gray)
         }
         Column(horizontalAlignment = Alignment.End) {
             TextButton({ onRename(c) }) { Text("Rename") }
@@ -274,7 +276,7 @@ private fun CutTile(c: Cut, st: BrowserState, modifier: Modifier, onExport: (Cut
         modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF2E2E36))
             .onGloballyPositioned { val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y }
             .dragToFolder(c, st, origin)
-            .clickable { st.ed.open = c }.padding(6.dp)
+            .clickable { st.ed.openCut(c) }.padding(6.dp)
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(c.w.toFloat() / c.h).clip(RoundedCornerShape(5.dp)).background(Color.White)) {
             c.thumb?.let { Image(it, null, Modifier.fillMaxSize()) }

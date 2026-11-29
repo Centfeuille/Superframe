@@ -176,6 +176,9 @@ class TileSet {
     }
 
     val bytes: Long get() = synchronized(this) { tiles.size.toLong() * TileCache.TILE_BYTES }
+    /** Same size without the set lock: [sync] holds that lock for a whole rebuild, so the UI thread asking [bytes] of a set being built used to wait for the entire
+     *  rebuild (seconds on a heavy cel, "app not responding" during playback). The count may be a tile or two stale, which is fine for budgeting. */
+    val approxBytes: Long get() = tiles.size.toLong() * TileCache.TILE_BYTES
 
     /** Visits every rasterized tile (tile x, tile y, bitmap) under the set lock. Used by the GPU compositor to upload textures. */
     fun forEachTile(block: (Int, Int, Bitmap) -> Unit) {
@@ -490,7 +493,7 @@ object TileCache {
         val it = map.entries.iterator()
         while (total.get() > budget && it.hasNext()) {
             val s = it.next().value
-            if (s === keep || s.pinned) continue
+            if (s === keep || s.pinned || s.building) continue // clear() needs the set lock, which a rebuild holds: waiting for it here froze everything that touches the cache (UI thread included)
             s.clear(); it.remove()
         }
     }
