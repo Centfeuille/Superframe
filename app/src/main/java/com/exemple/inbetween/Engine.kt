@@ -9,10 +9,10 @@ import kotlin.math.*
 /** kind 0 = stroke (runs = the selection it was drawn inside, if any), 1 = fill, 2 = region transform, 3 = external reference image path + matrix m, 4 = region warp (runs + m = [cols, rows, mesh vertices...]). */
 class Ink(val p: FloatArray, val color: Int, val b: Brush, val kind: Int = 0, val runs: IntArray? = null, val m: FloatArray? = null, val data: ByteArray? = null,
           /** Seed of the dab jitter (scatter, size, rotation, opacity): stored with the stroke so it is drawn the same every time it is rebuilt. */
-          val seed: Int = 0)
+          val seed: Int = 0, val tilts: FloatArray? = null, val orientations: FloatArray? = null)
 
 /** A fresh jitter seed for a new stroke of brush [b] (0 when the brush has no dab jitter). */
-fun newInkSeed(b: Brush): Int = if (b.scatter > 0f || b.sizeJitter > 0f || b.angleJitter > 0f || b.opacityJitter > 0f) java.util.Random().nextInt() else 0
+fun newInkSeed(b: Brush): Int = if (b.scatter > 0f || b.sizeJitter > 0f || b.angleJitter > 0f || b.opacityJitter > 0f || b.spacingJitter > 0f) java.util.Random().nextInt() else 0
 
 private fun lerpRgb(a: Int, b: Int, t: Float): Int {
     val ar = (a shr 16) and 255; val ag = (a shr 8) and 255; val ab = a and 255
@@ -27,11 +27,11 @@ private fun smooth(t: Float) = t * t * (3f - 2f * t)
 private fun hash(x: Float, y: Float): Float { val h = sin(x * 73.1f + y * 19.7f) * 43758.547f; return h - floor(h) }
 
 // ---------- dab tips ----------
-/** Tip shapes: 0 circle, 1 triangle, 2 square, 3 etched (rough, speckled edge). */
-val TIP_NAMES = listOf("Circle", "Triangle", "Square", "Etched")
+/** Built-in dab tips. Ids 0–3 are preserved for existing brushes; new shapes are append-only. */
+val TIP_NAMES = listOf("Circle", "Triangle", "Square", "Etched", "Ellipse", "Chisel", "Pointed oval", "Bristle", "Tapered", "Splatter", "Diamond", "Rough edge")
 private object Tips {
     private val m = HashMap<Int, Bitmap>()
-    /** Bitmap tips: the soft circle (shape 0) and the etched tip (shape 3). Triangle and square are drawn as vectors per dab (see PathStamper). */
+    /** Bitmap masks for the soft circle and etched tip; the other built-in silhouettes are drawn in PathStamper. */
     @Synchronized fun get(shape: Int, h: Float): Bitmap = m.getOrPut(shape * 100000 + (h * 50).roundToInt()) { build(shape, h) }
     private fun build(shape: Int, h: Float): Bitmap {
         val n = 128
@@ -53,7 +53,7 @@ private object Tips {
 }
 
 // ---------- brush textures: seamless 128 px tiles anchored to the document (paper tooth stays put under the pen) ----------
-val TEXTURE_NAMES = listOf("None", "Paper", "Canvas", "Stipple", "Hatch", "Graphite", "Dry Brush", "Charcoal", "Washi", "Halftone", "Watercolor", "Crosshatch", "Woodcut")
+val TEXTURE_NAMES = listOf("None", "Paper", "Canvas", "Stipple", "Hatch", "Graphite", "Dry Brush", "Charcoal", "Washi", "Halftone", "Watercolor", "Crosshatch", "Woodcut", "Impasto", "Sponge", "Spray")
 object Textures {
     private const val N = 128
     private fun lattice(i: Int, j: Int, period: Int): Float = hash((Math.floorMod(i, period)).toFloat() * 1.7f + 3f, (Math.floorMod(j, period)).toFloat() * 2.3f + 5f)
@@ -127,6 +127,25 @@ object Textures {
                 val grain = n(16) * 0.55f + n(4) * 0.45f
                 if (ridge < 0.30f && grain > 0.20f) 0.18f + 0.82f * grain else 0.08f + 0.10f * grain
             }
+            // Impasto: broad, raised-looking pigment islands with irregular bright ridges and recessed gaps.
+            13 -> {
+                val mass = n(16) * 0.52f + n(8) * 0.30f + n(4) * 0.18f
+                val ridge = abs(n(4) - n(8))
+                (0.08f + 0.68f * smooth(((mass - 0.24f) / 0.52f).coerceIn(0f, 1f)) + 0.24f * smooth((ridge - 0.08f) / 0.42f)).coerceIn(0f, 1f)
+            }
+            // Sponge: clustered pores at several scales, with connected soft pigment islands.
+            14 -> {
+                val pores = n(16) * 0.48f + n(8) * 0.34f + n(2) * 0.18f
+                val fleck = lattice(floor(xf / 3f).toInt(), floor(yf / 3f).toInt(), N / 3)
+                if (fleck > 0.66f) (0.12f + 0.88f * pores) else (0.05f + 0.20f * pores)
+            }
+            // Spray: fine particulate field with sparse larger droplets; deterministic and tileable.
+            15 -> {
+                val fine = lattice(x, y, N)
+                val mid = lattice(x / 2, y / 2, N / 2)
+                val droplet = lattice(x / 8, y / 8, N / 8)
+                (0.04f + 0.20f * fine + 0.24f * mid + (if (droplet > 0.78f) 0.52f else 0f)).coerceIn(0f, 1f)
+            }
             else -> 1f
         }
     }
@@ -162,7 +181,7 @@ class CanvasSink(private val cv: Canvas) : DabSink {
 /** Stamps dabs along a Catmull-Rom curve through the points it is fed. */
 class PathStamper(private val sink: DabSink, private val b: Brush, private val argb: Int, seed: Int = 0) {
     constructor(cv: Canvas, b: Brush, argb: Int, seed: Int = 0) : this(CanvasSink(cv), b, argb, seed)
-    private val q = FloatArray(16)
+    private val q = FloatArray(24)
     private var cnt = 0; private var begun = false; private var carry = 0f
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         isAntiAlias = b.aa > 0.02f
@@ -186,7 +205,7 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
     private val tmpMatrix = Matrix()
     private val tri = Path()
     // dab jitter: every dab draws the same number of random values from this seeded generator
-    private val jit = b.scatter > 0f || b.sizeJitter > 0f || b.angleJitter > 0f || b.opacityJitter > 0f
+    private val jit = b.scatter > 0f || b.sizeJitter > 0f || b.angleJitter > 0f || b.opacityJitter > 0f || b.spacingJitter > 0f
     private val rng = java.util.Random(seed.toLong() * 2654435761L + 12345L)
     // wet mix: the colour picked up from under the brush, and how far the brush has moved since it last touched paint
     private val wet = b.wet > 0.01f && !b.erase
@@ -213,34 +232,36 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         if (c != wetLast) { wetLast = c; paint.color = c; paint.colorFilter = PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN) }
     }
 
-    private fun set(i: Int, x: Float, y: Float, w: Float, a: Float) { q[i * 4] = x; q[i * 4 + 1] = y; q[i * 4 + 2] = w; q[i * 4 + 3] = a }
+    private fun set(i: Int, x: Float, y: Float, w: Float, a: Float, tilt: Float, orientation: Float) { q[i * 6] = x; q[i * 6 + 1] = y; q[i * 6 + 2] = w; q[i * 6 + 3] = a; q[i * 6 + 4] = tilt; q[i * 6 + 5] = orientation }
 
-    fun add(x: Float, y: Float, w: Float, a: Float) {
-        if (cnt == 0) { for (i in 0 until 4) set(i, x, y, w, a); cnt = 1; startX = x; startY = y; return }
-        System.arraycopy(q, 4, q, 0, 12); set(3, x, y, w, a); cnt++
+    fun add(x: Float, y: Float, w: Float, a: Float, tilt: Float = 0f, orientation: Float = 0f) {
+        if (cnt == 0) { for (i in 0 until 4) set(i, x, y, w, a, tilt, orientation); cnt = 1; startX = x; startY = y; return }
+        System.arraycopy(q, 6, q, 0, 18); set(3, x, y, w, a, tilt, orientation); cnt++
         segment()
     }
 
     fun finish() {
-        if (cnt == 1) dab(q[12], q[13], q[14], q[15]) else if (cnt > 1) add(q[12], q[13], q[14], q[15])
+        if (cnt == 1) dab(q[18], q[19], q[20], q[21], q[22], q[23]) else if (cnt > 1) add(q[18], q[19], q[20], q[21], q[22], q[23])
     }
 
     private fun cr(p0: Float, p1: Float, p2: Float, p3: Float, t: Float) =
         0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t * t + (-p0 + 3f * p1 - 3f * p2 + p3) * t * t * t)
 
     private fun segment() {
-        val len = hypot(q[8] - q[4], q[9] - q[5])
+        val len = hypot(q[12] - q[6], q[13] - q[7])
         if (!begun) {
-            if (len > 0.01f) { dirX = (q[8] - q[4]) / len; dirY = (q[9] - q[5]) / len } // the first dab already faces the way the stroke starts
-            dab(q[4], q[5], q[6], q[7]); begun = true
+            if (len > 0.01f) { dirX = (q[12] - q[6]) / len; dirY = (q[13] - q[7]) / len } // the first dab already faces the way the stroke starts
+            dab(q[6], q[7], q[8], q[9], q[10], q[11]); begun = true
         }
         if (len < 0.01f) return
         val m = max(1, ceil(len / 1.5f).toInt())
-        var lx = q[4]; var ly = q[5]
+        var lx = q[6]; var ly = q[7]
         for (k in 1..m) {
             val t = k / m.toFloat()
-            val x = cr(q[0], q[4], q[8], q[12], t); val y = cr(q[1], q[5], q[9], q[13], t)
-            val w = q[6] + (q[10] - q[6]) * t; val a = q[7] + (q[11] - q[7]) * t
+            val x = cr(q[0], q[6], q[12], q[18], t); val y = cr(q[1], q[7], q[13], q[19], t)
+            val w = q[8] + (q[14] - q[8]) * t; val a = q[9] + (q[15] - q[9]) * t; val tilt = q[10] + (q[16] - q[10]) * t
+            var orientationDelta = q[17] - q[11]; while (orientationDelta > PI.toFloat()) orientationDelta -= 2f * PI.toFloat(); while (orientationDelta < -PI.toFloat()) orientationDelta += 2f * PI.toFloat()
+            val orientation = q[11] + orientationDelta * t
             val sx = x - lx; val sy = y - ly; val sl = hypot(sx, sy)
             if (sl > 1e-4f) {
                 dirX += (sx / sl - dirX) * 0.3f; dirY += (sy / sl - dirY) * 0.3f
@@ -248,12 +269,13 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
                 if (dl > 1e-4f) { dirX /= dl; dirY /= dl }
             }
             carry += sl; lx = x; ly = y
-            val step = max(0.6f, b.spacing * b.size * w)
-            while (carry >= step) { carry -= step; dab(x, y, w, a) }
+            val spacingVar = if (b.spacingJitter > 0f) b.spacingJitter * (rng.nextFloat() * 2f - 1f) else 0f
+            val step = max(0.6f, b.spacing * b.size * w * (1f + spacingVar))
+            while (carry >= step) { carry -= step; dab(x, y, w, a, tilt, orientation) }
         }
     }
 
-    private fun dab(x0: Float, y0: Float, w: Float, a: Float) {
+    private fun dab(x0: Float, y0: Float, w: Float, a: Float, tilt: Float = 0f, orientation: Float = 0f) {
         // Dab jitter: the same number of random draws for every dab, before anything can return early, so rebuilding the
         // stroke (same seed, same points) places the same dabs.
         var jx = 0f; var jy = 0f; var js = 0f; var ja = 0f; var jo = 0f
@@ -263,9 +285,10 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         val press = a.coerceIn(0f, 1f)
         var al = flow * press * (1f - b.opacityJitter * jo)
         var x = x0 + jx * r * b.scatter; var y = y0 + jy * r * b.scatter
-        val squash = b.roundness.coerceIn(0.1f, 1f)
+        val squash = (b.roundness - b.pressureRoundness * (press - 0.5f) * 0.8f).coerceIn(0.1f, 1f)
         val shaped = b.tip != 0 || imgTip != null || squash < 0.99f // a full round tip looks the same at any angle
-        val angle = if (shaped) b.tipAngle + (if (b.tipFollow) atan2(dirY, dirX) * 57.29578f else 0f) + b.angleJitter * ja * 180f else 0f
+        val tiltAngle = b.tiltRotation * (tilt / 1.5708f).coerceIn(0f, 1f) * orientation * 57.29578f
+        val angle = if (shaped) b.tipAngle + (if (b.tipFollow) atan2(dirY, dirX) * 57.29578f else 0f) + tiltAngle + b.angleJitter * ja * 180f else 0f
         val rotated = shaped && (abs(angle) > 0.01f || squash < 0.99f)
         if (b.texture > 0f) {
             al *= 1f - b.texture * hash(x0, y0)
@@ -284,7 +307,7 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         }
         // Shaped / textured / feathered / rotated dab: drawn at its real size into a small scratch bitmap (vector edges, so no scaled-bitmap aliasing),
         // multiplied by the texture, then stamped 1:1.
-        val blur = (if (imgTip == null && (b.tip == 1 || b.tip == 2)) (1f - b.hardness) * r * 0.5f else 0f) + aaBlur
+        val blur = (if (imgTip == null && b.tip != 0 && b.tip != 3) (1f - b.hardness) * r * 0.5f else 0f) + aaBlur
         val margin = ceil(blur * 2f).toInt() + 2
         val ext = if (rotated) r * 1.45f else r // a rotated square reaches further than its radius (a squash only makes it smaller)
         val ox = floor(x - ext).toInt() - margin; val oy = floor(y - ext).toInt() - margin
@@ -300,6 +323,14 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
             b.tip == 1 -> { tri.rewind(); tri.moveTo(cx, cy - r); tri.lineTo(cx + r, cy + r * 0.85f); tri.lineTo(cx - r, cy + r * 0.85f); tri.close(); cv.drawPath(tri, shapePaint) }
             b.tip == 2 -> cv.drawRect(cx - r * 0.9f, cy - r * 0.9f, cx + r * 0.9f, cy + r * 0.9f, shapePaint)
             b.tip == 3 -> cv.drawBitmap(Tips.get(3, b.hardness), null, RectF(cx - r, cy - r, cx + r, cy + r), bitmapPaint)
+            b.tip == 4 -> cv.drawOval(cx - r, cy - r * 0.62f, cx + r, cy + r * 0.62f, shapePaint)
+            b.tip == 5 -> { tri.rewind(); tri.moveTo(cx - r, cy - r * 0.38f); tri.lineTo(cx + r, cy - r * 0.38f); tri.lineTo(cx + r * 0.42f, cy + r * 0.38f); tri.lineTo(cx - r * 0.42f, cy + r * 0.38f); tri.close(); cv.drawPath(tri, shapePaint) }
+            b.tip == 6 -> { tri.rewind(); tri.moveTo(cx, cy - r); tri.quadTo(cx + r * 0.42f, cy - r * 0.2f, cx + r, cy + r); tri.quadTo(cx, cy + r * 0.48f, cx - r, cy + r); tri.quadTo(cx - r * 0.42f, cy - r * 0.2f, cx, cy - r); tri.close(); cv.drawPath(tri, shapePaint) }
+            b.tip == 7 -> { for (j in -3..3) cv.drawLine(cx + j * r * 0.18f, cy - r * 0.8f, cx + j * r * 0.18f, cy + r * 0.8f, Paint(shapePaint).apply { strokeWidth = max(1f, r * 0.12f); strokeCap = Paint.Cap.ROUND }) }
+            b.tip == 8 -> { tri.rewind(); tri.moveTo(cx, cy - r); tri.quadTo(cx + r * 0.18f, cy + r * 0.25f, cx + r * 0.34f, cy + r); tri.quadTo(cx, cy + r * 0.78f, cx - r * 0.34f, cy + r); tri.quadTo(cx - r * 0.18f, cy + r * 0.25f, cx, cy - r); tri.close(); cv.drawPath(tri, shapePaint) }
+            b.tip == 9 -> { for (j in 0 until 18) { val a0 = j * 2.3999632f; val rr = r * (0.15f + 0.82f * ((j * 37 % 19) / 19f)); val pr = r * (0.035f + 0.085f * ((j * 13 % 11) / 11f)); cv.drawCircle(cx + cos(a0) * rr, cy + sin(a0) * rr, pr, shapePaint) } }
+            b.tip == 10 -> { tri.rewind(); for (j in 0 until 4) { val a0 = -PI.toFloat() / 2f + j * PI.toFloat() / 2f; val xx = cx + cos(a0) * r; val yy = cy + sin(a0) * r; if (j == 0) tri.moveTo(xx, yy) else tri.lineTo(xx, yy) }; tri.close(); cv.drawPath(tri, shapePaint) }
+            b.tip == 11 -> { tri.rewind(); tri.moveTo(cx - r, cy - r * 0.45f); tri.lineTo(cx - r * 0.42f, cy - r * 0.22f); tri.lineTo(cx - r * 0.12f, cy - r * 0.72f); tri.lineTo(cx + r * 0.2f, cy - r * 0.18f); tri.lineTo(cx + r, cy - r * 0.4f); tri.lineTo(cx + r * 0.48f, cy + r * 0.22f); tri.lineTo(cx + r * 0.18f, cy + r * 0.75f); tri.lineTo(cx - r * 0.34f, cy + r * 0.28f); tri.close(); cv.drawPath(tri, shapePaint) }
             else -> if (soft) cv.drawBitmap(Tips.get(0, b.hardness), null, RectF(cx - r, cy - r, cx + r, cy + r), bitmapPaint) else cv.drawCircle(cx, cy, r, shapePaint)
         }
         if (rotated) cv.restore()
@@ -342,7 +373,7 @@ fun stampInk(cv: Canvas, bmp: Bitmap, k: Ink) {
         else -> {
             val s = PathStamper(cv, k.b, k.color, k.seed)
             var i = 0
-            while (i < k.p.size) { s.add(k.p[i], k.p[i + 1], k.p[i + 2], k.p[i + 3]); i += 4 }
+            while (i < k.p.size) { s.add(k.p[i], k.p[i + 1], k.p[i + 2], k.p[i + 3], k.tilts?.getOrNull(i / 4) ?: 0f, k.orientations?.getOrNull(i / 4) ?: 0f); i += 4 }
             s.finish()
         }
     }
@@ -614,11 +645,11 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
     init { entry.pinned = true; entry.recorder = backup } // the set must not be evicted or rebuilt while this stroke is live
     /** Always called when the pen goes up or the gesture is cancelled. */
     fun release() { onWorker { sink.endClip() }; entry.pinned = false; entry.recorder = null; scratch?.clear(); if (!backup.owned) backup.release() } // the queue is empty first: no dab may land after the backup is gone
-    private var buf = FloatArray(256); private var n = 0
+    private var buf = FloatArray(256); private var tiltBuf = FloatArray(64); private var orientationBuf = FloatArray(64); private var n = 0
     var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
     private var started = false; private var dist = 0f; private var lx = 0f; private var ly = 0f
     private var ps = 0f; private var psum = 0f; private var raw = 0
-    private var rx = 0f; private var ry = 0f; private var rp = 0f; private var rt = 0f
+    private var rx = 0f; private var ry = 0f; private var rp = 0f; private var rt = 0f; private var ro = 0f
     private var vel = 0f; private var velT = 0L; private var velX = 0f; private var velY = 0f; private var wvS = 1f // pen speed (document px / s), smoothed
 
     /**
@@ -630,10 +661,10 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
     private val queued = java.util.concurrent.atomic.AtomicInteger(0)
     private var lastPost = 0L // worker thread only
 
-    private fun stampLater(x: Float, y: Float, w: Float, a: Float) {
+    private fun stampLater(x: Float, y: Float, w: Float, a: Float, tilt: Float, orientation: Float) {
         queued.incrementAndGet()
         StrokeWorker.exec.execute {
-            try { stamper.add(x, y, w, a) } catch (_: Exception) { }
+            try { stamper.add(x, y, w, a, tilt, orientation) } catch (_: Exception) { }
             val left = queued.decrementAndGet()
             val now = android.os.SystemClock.uptimeMillis()
             if (left == 0 || now - lastPost > 33L) { lastPost = now; onStamped?.invoke() }
@@ -645,13 +676,14 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
         try { StrokeWorker.exec.submit(Runnable { block() }).get() } catch (_: Exception) { }
     }
 
-    private fun add(x: Float, y: Float, w: Float, a: Float) {
+    private fun add(x: Float, y: Float, w: Float, a: Float, tilt: Float, orientation: Float) {
         if (n + 4 > buf.size) buf = buf.copyOf(buf.size * 2)
-        buf[n] = x; buf[n + 1] = y; buf[n + 2] = w; buf[n + 3] = a; n += 4
-        stampLater(x, y, w, a)
+        val point = n / 4; if (point >= tiltBuf.size) { tiltBuf = tiltBuf.copyOf(tiltBuf.size * 2); orientationBuf = orientationBuf.copyOf(orientationBuf.size * 2) }
+        buf[n] = x; buf[n + 1] = y; buf[n + 2] = w; buf[n + 3] = a; tiltBuf[point] = tilt; orientationBuf[point] = orientation; n += 4
+        stampLater(x, y, w, a, tilt, orientation)
     }
 
-    private fun emit(x: Float, y: Float, p: Float, tilt: Float) {
+    private fun emit(x: Float, y: Float, p: Float, tilt: Float, orientation: Float) {
         ps += (p - ps) * 0.5f
         if (started) dist += hypot(x - lx, y - ly)
         val ts = if (b.taperStart > 0f) 0.1f + 0.9f * smooth(min(1f, dist / (b.size * b.taperStart * 3f + 1f))) else 1f
@@ -663,21 +695,21 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
             wvS += (((1f - b.velSize) + b.velSize * (1f - vn)).coerceAtLeast(0.12f) - wvS) * 0.35f
             wvS
         } else 1f
-        add(x, y, (wp * wt * ts * wv).coerceAtLeast(0.03f), curveEval(b.opacityCurve, ps).coerceIn(0f, 1f))
+        add(x, y, (wp * wt * ts * wv).coerceAtLeast(0.03f), curveEval(b.opacityCurve, ps).coerceIn(0f, 1f), tilt, orientation)
         lx = x; ly = y; started = true
     }
 
     /** Apply perspective attraction to the stabilized nib position, immediately before its live dab is queued. */
-    private fun emitMapped(x: Float, y: Float, p: Float, tilt: Float) {
+    private fun emitMapped(x: Float, y: Float, p: Float, tilt: Float, orientation: Float) {
         val q = magnet?.invoke(Offset(ax, ay), Offset(x, y)) ?: Offset(x, y)
-        emit(q.x, q.y, p, tilt)
+        emit(q.x, q.y, p, tilt, orientation)
     }
 
-    fun feed(x: Float, y: Float, p: Float, tilt: Float, t: Long) {
+    fun feed(x: Float, y: Float, p: Float, tilt: Float, orientation: Float, t: Long) {
         if (raw == 0) { ax = x; ay = y; ps = p; velX = x; velY = y; velT = t }
         else if (t > velT) { vel += (hypot(x - velX, y - velY) / (t - velT) * 1000f - vel) * 0.25f; velX = x; velY = y; velT = t }
-        raw++; rx = x; ry = y; rp = p; rt = tilt; psum += p; bx = x; by = y
-        if (!line && st.push(x, y, t)) emitMapped(st.ox, st.oy, p, tilt)
+        raw++; rx = x; ry = y; rp = p; rt = tilt; ro = orientation; psum += p; bx = x; by = y
+        if (!line && st.push(x, y, t)) emitMapped(st.ox, st.oy, p, tilt, orientation)
     }
 
     private fun tail() {
@@ -687,7 +719,7 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
         val d = hypot(dx, dy); if (d < 0.01f) return
         dx /= d; dy /= d
         val len = b.size * w1 * b.taperEnd * 4f
-        for (k in 1..8) { val t = k / 8f; val q = magnet?.invoke(Offset(ax, ay), Offset(x1 + dx * len * t, y1 + dy * len * t)) ?: Offset(x1 + dx * len * t, y1 + dy * len * t); add(q.x, q.y, max(0.03f, w1 * (1f - smooth(t))), a1) }
+        for (k in 1..8) { val t = k / 8f; val q = magnet?.invoke(Offset(ax, ay), Offset(x1 + dx * len * t, y1 + dy * len * t)) ?: Offset(x1 + dx * len * t, y1 + dy * len * t); add(q.x, q.y, max(0.03f, w1 * (1f - smooth(t))), a1, tiltBuf.getOrElse(n / 4 - 1) { 0f }, orientationBuf.getOrElse(n / 4 - 1) { 0f }) }
     }
 
     fun finish(): Ink? {
@@ -695,13 +727,15 @@ class Session(val cel: Cel, val entry: TileSet, val b: Brush, val color: Int, va
         if (line) {
             ps = psum / raw
             val steps = max(1, (hypot(bx - ax, by - ay) / 6f).toInt())
-            for (i in 0..steps) emitMapped(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps, ps, rt)
+            for (i in 0..steps) emitMapped(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps, ps, rt, ro)
         } else {
-            if (b.stabMethod == 5 && b.stab > 0) { var g = 0; while (g++ < 120 && st.settleStep(rx, ry)) emitMapped(st.ox, st.oy, rp, rt) } // the spring finishes its swing to the pen
-            if (b.stabMethod != 0 && b.stab > 0 && (abs(rx - lx) > 0.5f || abs(ry - ly) > 0.5f)) emitMapped(rx, ry, rp, rt) // catch up to the pen
+            if (b.stabMethod == 5 && b.stab > 0) { var g = 0; while (g++ < 120 && st.settleStep(rx, ry)) emitMapped(st.ox, st.oy, rp, rt, ro) } // the spring finishes its swing to the pen
+            if (b.stabMethod != 0 && b.stab > 0 && (abs(rx - lx) > 0.5f || abs(ry - ly) > 0.5f)) emitMapped(rx, ry, rp, rt, ro) // catch up to the pen
         }
         if (b.taperEnd > 0f && n >= 8) tail()
         onWorker { stamper.finish(); sink.endClip(); scratch?.let { entry.compositeFrom(it, b.opacity, clipPath) } }
-        return Ink(simplify(buf.copyOf(n), b.size), color, b, 0, clipRuns?.takeIf { it.isNotEmpty() }, null, null, seed)
+        val raw = buf.copyOf(n)
+        val keepRaw = b.tiltRotation > 0f
+        return Ink(if (keepRaw) raw else simplify(raw, b.size), color, b, 0, clipRuns?.takeIf { it.isNotEmpty() }, null, null, seed, if (keepRaw) tiltBuf.copyOf(n / 4) else null, if (keepRaw) orientationBuf.copyOf(n / 4) else null)
     }
 }

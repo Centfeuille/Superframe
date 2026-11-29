@@ -72,14 +72,14 @@ data class Brush(
     val sizeCurve: List<Float> = linearCurve(0.2f), val opacityCurve: List<Float> = linearCurve(1f),
     val tilt: Float = 0f, val taperStart: Float = 0.3f, val taperEnd: Float = 0.5f, val texture: Float = 0f,
     val stabMethod: Int = 3, val stab: Int = 0, val id: Long = nextId(),
-    val tip: Int = 0,            // 0 circle, 1 triangle, 2 square, 3 etched (TIP_NAMES)
+    val tip: Int = 0,            // built-in tip id (TIP_NAMES; existing ids 0–3 are preserved)
     val textureId: Int = 0,      // selectable texture (TEXTURE_NAMES); `texture` above is the "Grain" slider
     val textureAmt: Float = 0.7f, // strength of the selected texture
     val aa: Float = 0.5f,         // anti-aliasing: 0 = aliased, 0.5 = normal, 1 = extra soft edge
     val velSize: Float = 0f,      // velocity taper: 0 = off, 1 = the fastest strokes are the thinnest (baked into the stroke's widths)
     val scatter: Float = 0f,      // dab jitter: random offset of every dab, as a fraction of its radius
     val sizeJitter: Float = 0f,   // dab jitter: random size change of every dab
-    val angleJitter: Float = 0f,  // dab jitter: random rotation of every dab (1 = any angle; only shows on triangle / square / etched tips)
+    val angleJitter: Float = 0f,  // dab jitter: random rotation of every shaped dab (1 = any angle)
     val opacityJitter: Float = 0f, // dab jitter: random opacity loss of every dab
     val wet: Float = 0f,          // wet mix: 0 = off, 1 = the brush takes on the colour already under it
     val wetLength: Float = 0.5f,  // wet mix: how far the picked-up colour carries onto bare canvas before it fades back to the ink colour
@@ -93,7 +93,10 @@ data class Brush(
     val texMoving: Boolean = false, // texture is anchored to the start of the stroke instead of the page
     val tipAngle: Float = 0f,     // tip rotation in degrees
     val tipFollow: Boolean = false, // the tip also turns to the direction of the stroke
-    val roundness: Float = 1f     // tip squash, 0.1..1
+    val roundness: Float = 1f,     // tip squash, 0.1..1
+    val pressureRoundness: Float = 0f, // pressure changes the amount of nib squash
+    val tiltRotation: Float = 0f,      // 0..1: orient shaped nib by stylus tilt magnitude / azimuth
+    val spacingJitter: Float = 0f     // 0..1: seeded variation in distance between dabs
 )
 
 val STAB_NAMES = listOf("None", "Lazy follow", "One Euro (time-based)", "Moving average", "Spline (resampled)", "Spring (string)")
@@ -121,7 +124,7 @@ fun Brush.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).pu
     .put("velSize", velSize.toDouble()).put("scatter", scatter.toDouble()).put("sizeJitter", sizeJitter.toDouble()).put("angleJitter", angleJitter.toDouble())
     .put("opacityJitter", opacityJitter.toDouble()).put("wet", wet.toDouble()).put("wetLength", wetLength.toDouble())
     .put("flow", flow.toDouble()).put("capped", capped).put("wetPressure", wetPressure.toDouble()).put("tipImg", tipImg).put("texImg", texImg)
-    .put("texScale", texScale.toDouble()).put("texInvert", texInvert).put("texMoving", texMoving).put("tipAngle", tipAngle.toDouble()).put("tipFollow", tipFollow).put("roundness", roundness.toDouble())
+    .put("texScale", texScale.toDouble()).put("texInvert", texInvert).put("texMoving", texMoving).put("tipAngle", tipAngle.toDouble()).put("tipFollow", tipFollow).put("roundness", roundness.toDouble()).put("pressureRoundness", pressureRoundness.toDouble()).put("tiltRotation", tiltRotation.toDouble()).put("spacingJitter", spacingJitter.toDouble())
 
 fun brushFromJson(o: JSONObject, newId: Boolean = false): Brush {
     fun f(k: String, d: Float) = o.optDouble(k, d.toDouble()).toFloat()
@@ -141,7 +144,8 @@ fun brushFromJson(o: JSONObject, newId: Boolean = false): Brush {
         flow = f("flow", 1f).coerceIn(0.01f, 1f), capped = o.optBoolean("capped", false), wetPressure = f("wetPressure", 0f).coerceIn(-1f, 1f),
         tipImg = o.optInt("tipImg", 0), texImg = o.optInt("texImg", 0), texScale = f("texScale", 1f).coerceIn(0.25f, 4f),
         texInvert = o.optBoolean("texInvert", false), texMoving = o.optBoolean("texMoving", false), tipAngle = f("tipAngle", 0f).coerceIn(-180f, 180f),
-        tipFollow = o.optBoolean("tipFollow", false), roundness = f("roundness", 1f).coerceIn(0.1f, 1f)
+        tipFollow = o.optBoolean("tipFollow", false), roundness = f("roundness", 1f).coerceIn(0.1f, 1f),
+        pressureRoundness = f("pressureRoundness", 0f).coerceIn(0f, 1f), tiltRotation = f("tiltRotation", 0f).coerceIn(0f, 1f), spacingJitter = f("spacingJitter", 0f).coerceIn(0f, 1f)
     )
 }
 

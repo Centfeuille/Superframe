@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            116, "2026-11-29", "New brush tips, tip dynamics and painterly textures",
+            listOf(
+                "Eight built-in tips added: Ellipse, Chisel, Pointed oval, Bristle, Tapered, Splatter, Diamond and Rough edge. The original Circle, Triangle, Square and Etched tips keep their existing ids.",
+                "Tip dynamics now include pressure-controlled roundness, stylus-tilt-controlled nib rotation using tilt magnitude and azimuth, and seeded dab-spacing variation. These settings are saved with brush presets and in V30 cuts; older cuts remain readable.",
+                "Three painterly textures added: Impasto, Sponge and Spray. They use the existing texture strength, scale, invert and anchoring controls.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             115, "2026-11-29", "Eight new built-in brush textures",
             listOf(
                 "Brush textures now include Graphite, Dry Brush, Charcoal, Washi, Halftone, Watercolor, Crosshatch and Woodcut, alongside Paper, Canvas, Stipple and Hatch.",

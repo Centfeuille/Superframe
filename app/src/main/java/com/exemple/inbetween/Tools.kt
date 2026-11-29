@@ -559,9 +559,17 @@ private fun trimInkToCut(k: Ink, w: Float, h: Float): List<Ink>? {
 
     val out = ArrayList<Ink>()
     var cur = ArrayList<Float>()
-    fun add(i: Int) { for (c in 0..3) cur.add(k.p[i * 4 + c]) }
-    fun addAt(a: Int, b: Int, t: Float) { for (c in 0..3) cur.add(k.p[a * 4 + c] + (k.p[b * 4 + c] - k.p[a * 4 + c]) * t) }
-    fun flush() { if (cur.isNotEmpty()) { out.add(Ink(cur.toFloatArray(), k.color, k.b, 0, k.runs, null, null, k.seed)); cur = ArrayList() } }
+    var curTilt = ArrayList<Float>()
+    var curOrientation = ArrayList<Float>()
+    fun add(i: Int) { for (c in 0..3) cur.add(k.p[i * 4 + c]); curTilt.add(k.tilts?.getOrNull(i) ?: 0f); curOrientation.add(k.orientations?.getOrNull(i) ?: 0f) }
+    fun addAt(a: Int, b: Int, t: Float) {
+        for (c in 0..3) cur.add(k.p[a * 4 + c] + (k.p[b * 4 + c] - k.p[a * 4 + c]) * t)
+        curTilt.add((k.tilts?.getOrNull(a) ?: 0f) + ((k.tilts?.getOrNull(b) ?: 0f) - (k.tilts?.getOrNull(a) ?: 0f)) * t)
+        val oa = k.orientations?.getOrNull(a) ?: 0f; val ob = k.orientations?.getOrNull(b) ?: 0f
+        var da = ob - oa; while (da > Math.PI.toFloat()) da -= 2f * Math.PI.toFloat(); while (da < -Math.PI.toFloat()) da += 2f * Math.PI.toFloat()
+        curOrientation.add(oa + da * t)
+    }
+    fun flush() { if (cur.isNotEmpty()) { out.add(Ink(cur.toFloatArray(), k.color, k.b, 0, k.runs, null, null, k.seed, if (k.tilts != null) curTilt.toFloatArray() else null, if (k.orientations != null) curOrientation.toFloatArray() else null)); cur = ArrayList(); curTilt = ArrayList(); curOrientation = ArrayList() } }
 
     if (inside(0)) add(0)
     for (i in 1 until n) {

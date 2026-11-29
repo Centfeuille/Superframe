@@ -695,10 +695,14 @@ private fun BrushDetail(ed: Editor, forE: Boolean, back: () -> Unit, modifier: M
                     }
                     PicButton(null, false, label = "+") { pickTip.launch(arrayOf("image/*")) }
                 }
+                Text(TIP_NAMES.joinToString(" · "), fontSize = 10.sp, color = Color.Gray)
                 Text("+ imports an image as a stamp (transparent shape, or dark on light). Hold a stamp to remove it from the library.", fontSize = 11.sp, color = Color.Gray)
                 NumSlider("Rotation (°)", b.tipAngle.roundToInt(), -180, 180) { v -> up { it.copy(tipAngle = v.toFloat()) } }
                 FilterChip(b.tipFollow, { up { it.copy(tipFollow = !b.tipFollow) } }, { Text("Tip follows the stroke direction") }, Modifier.fillMaxWidth())
                 NumSlider("Roundness (%)", (b.roundness * 100).roundToInt(), 10, 100) { v -> up { it.copy(roundness = v / 100f) } }
+                Pct("Pressure → roundness", b.pressureRoundness) { v -> up { it.copy(pressureRoundness = v) } }
+                Pct("Tilt → nib rotation", b.tiltRotation) { v -> up { it.copy(tiltRotation = v) } }
+                Text("Stylus tilt magnitude and azimuth orient the nib; tip-follow remains an independent stroke-direction option.", fontSize = 11.sp, color = Color.Gray)
             }
             Section(ed, "dynamics", "Pressure, tilt and speed") {
                 CurveSection("Pressure → size curve", b.sizeCurve, saved?.sizeCurve) { c -> up { it.copy(sizeCurve = c) } }
@@ -732,6 +736,7 @@ private fun BrushDetail(ed: Editor, forE: Boolean, back: () -> Unit, modifier: M
                 Pct("Scatter", b.scatter) { v -> up { it.copy(scatter = v) } }
                 Pct("Size jitter", b.sizeJitter) { v -> up { it.copy(sizeJitter = v) } }
                 Pct("Rotation jitter (shaped tips)", b.angleJitter) { v -> up { it.copy(angleJitter = v) } }
+                Pct("Spacing variation", b.spacingJitter) { v -> up { it.copy(spacingJitter = v) } }
                 Pct("Opacity jitter", b.opacityJitter) { v -> up { it.copy(opacityJitter = v) } }
             }
             if (!forE) Section(ed, "wet", "Wet mix") {

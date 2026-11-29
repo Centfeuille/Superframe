@@ -10,7 +10,7 @@
 
 - Pressure- and tilt-aware stylus drawing, with finger navigation and touch gestures.
 - Guided 5×5 S Pen calibration for global offset / rotation / scale / skew and position-dependent screen distortion.
-- Brush and eraser presets, stabilization, pressure curves and texture controls.
+- Brush and eraser presets with built-in and imported tip shapes, pressure / tilt dynamics, stabilization, pressure curves and procedural painterly / printmaking textures.
 - Selection, transform, fill, magic wand, line and shape tools.
 - Unbounded drawing with optional bleed outside the Cut.
 - Grid, onion skinning and Out of Peg reference adjustments.

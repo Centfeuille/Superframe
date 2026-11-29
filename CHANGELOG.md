@@ -1,3 +1,17 @@
+## 2026-11-29 (14) — New brush tips, tip dynamics and painterly textures
+- AI model: GPT-6
+- Category: Added (append-only built-in ids; `.inb` V30 is written only when one of the new per-stroke dynamics is used; V1–V29 remain readable)
+- Request: add eight new brush tip shapes, tip dynamics (pressure roundness, stylus tilt rotation, spacing variation), and the painterly textures.
+- `Engine.kt`: appended tip ids 4–11 (Ellipse, Chisel, Pointed oval, Bristle, Tapered, Splatter, Diamond, Rough edge), retaining ids 0–3. New vector paths are rasterized into the existing per-thread scratch bitmap before texture compositing. Appended texture ids 13–15 (Impasto, Sponge, Spray), all deterministic and tileable in the existing 128 × 128 texture pipeline.
+- `Brush.kt`: added optional `pressureRoundness`, `tiltRotation`, and `spacingJitter` fields to JSON brush serialization; absent keys default to zero. `Engine.kt` captures per-point stylus tilt magnitude and `AXIS_ORIENTATION` azimuth when tilt rotation is enabled, retains those points without simplification, and replays the same tilt / azimuth values for live / committed / cached rendering. Spacing variation uses the stroke's saved random seed.
+- `Store.kt`: V30 stores the three dynamics values and per-point stylus tilt magnitude / azimuth for raster strokes. V30 uses the V29/V28 trailing guide and uniform-timing layout; older versions are unchanged and remain readable. V30 is selected only when a raster stroke uses one of the new dynamics.
+- `Panels.kt`: exposes all built-in tips and adds Pressure → roundness, Tilt → nib rotation and Spacing variation controls. Texture pickers automatically expose the appended painterly textures.
+- `CutStretch.kt` and `Tools.kt`: preserve per-point tilt / azimuth data when strokes are moved or clipped.
+- `WhatsNew.kt`: release note 116. `PROJECT_MEMORY.md`: updated brush inventory, tip rendering, dynamics and V30 serialization.
+- Files: `README.md`, `Brush.kt`, `Engine.kt`, `Store.kt`, `Panels.kt`, `Canvas.kt`, `Tiles.kt`, `CutStretch.kt`, `Tools.kt`, `WhatsNew.kt`, `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected build, Gradle, workflow and signing files untouched.
+- Validation: source-level call-site review, format read/write path review, deterministic-seed review, whitespace / diff checks and ZIP integrity. NOT compiled, NOT run on Android, and no device rendering has been verified (Android SDK / Gradle wrapper are not present in the supplied archive environment).
+- Follow-up on the tablet: check each tip's silhouette and rotation; pressure-roundness response; S Pen tilt at multiple angles; spacing jitter repeatability after undo / reload; V30 round-trip and opening V1–V29 cuts; all three new textures at different scales and strengths; verify no visible seams at tile boundaries.
+
 ## 2026-11-29 (13) — Eight new built-in brush textures
 - AI model: GPT-6
 - Category: Added (no `.inb` format change)

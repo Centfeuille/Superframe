@@ -11,7 +11,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Cuts are compact binary (.inb). V29 stores vector anchor values as variable-length numbers (anchor numbers above 99); it is written only when a stroke needs it. V28 adds a "relative" flag to guide joints (offset from the unmoved line); V27 adds non-destructive interpolation guide joints; V26 adds Uniform timing flags (folder + attached layers); V25 adds vector point reference anchors; V24 adds vector layers (a layer flag, ink kind 5 strokes and per-keyframe interpolation settings); V23 adds the vanishing-point-vs-guide-line magnetism mode; V22 stores physical focal length directly; V21 adds adjustable curvilinear ray density; V20 adds per-guide 30-degree rotation snapping and camera FOV; V19 adds per-guide curvilinear strength; V18 adds independent perspective-guide controls; V17 adds selection-clipped strokes and warp meshes; V16 adds brush flow / cap, tip shape, texture controls and wet pressure, and embeds imported brush assets.
+ * Cuts are compact binary (.inb). V30 stores brush dynamics and per-point stylus tilt; V29 stores vector anchor values as variable-length numbers (anchor numbers above 99); it is written only when a stroke needs it. V28 adds a "relative" flag to guide joints (offset from the unmoved line); V27 adds non-destructive interpolation guide joints; V26 adds Uniform timing flags (folder + attached layers); V25 adds vector point reference anchors; V24 adds vector layers (a layer flag, ink kind 5 strokes and per-keyframe interpolation settings); V23 adds the vanishing-point-vs-guide-line magnetism mode; V22 stores physical focal length directly; V21 adds adjustable curvilinear ray density; V20 adds per-guide 30-degree rotation snapping and camera FOV; V19 adds per-guide curvilinear strength; V18 adds independent perspective-guide controls; V17 adds selection-clipped strokes and warp meshes; V16 adds brush flow / cap, tip shape, texture controls and wet pressure, and embeds imported brush assets.
  * v2 (per-layer timing) and v1 (shared frames) are still read and converted.
  */
 object Store {
@@ -40,6 +40,7 @@ object Store {
     private const val V27 = 0x494E424B // V27: non-destructive interpolation guide joints
     private const val V28 = 0x494E424C // V28: guide joints carry a "relative" flag (offset from the unmoved line instead of an absolute spot)
     private const val V29 = 0x494E424D // V29: vector anchor values are variable-length numbers instead of one byte (anchor numbers above 99 / 255). Written ONLY when a stroke needs it; has the V28 layout otherwise.
+    private const val V30 = 0x494E424E // V30: pressure-roundness, tilt-rotation, spacing-jitter dynamics and per-point stylus tilt magnitude / azimuth.
     private const val V17 = 0x494E4241 // V17: strokes drawn inside a selection store its runs; region warps (ink kind 4: runs + mesh vertices)
     private const val V16 = 0x494E4240 // V16: stroke flow / cap, tip shape, texture controls, wet pressure, and the imported stamps / textures the strokes use
     private const val V15 = 0x494E423F // V15: per-cel persistent-canvas flag and inbetween label
@@ -62,12 +63,12 @@ object Store {
         return (r ushr 1) xor -(r and 1)
     }
 
-    private fun writeInk(o: DataOutputStream, k: Ink, wide: Boolean = false) {
+    private fun writeInk(o: DataOutputStream, k: Ink, wide: Boolean = false, v30: Boolean = false) {
         o.writeByte(k.kind); o.writeInt(k.color); o.writeBoolean(k.b.erase)
         o.writeFloat(k.b.size); o.writeFloat(k.b.opacity); o.writeFloat(k.b.hardness); o.writeFloat(k.b.spacing); o.writeFloat(k.b.texture)
         o.writeByte(k.b.tip); o.writeByte(k.b.textureId); o.writeByte((k.b.textureAmt * 100f).roundToInt().coerceIn(0, 100)); o.writeByte((k.b.aa * 100f).roundToInt().coerceIn(0, 100))
         fun pct(f: Float) = (f * 100f).roundToInt().coerceIn(0, 100)
-        val jit = k.kind == 0 && (k.b.scatter > 0f || k.b.sizeJitter > 0f || k.b.angleJitter > 0f || k.b.opacityJitter > 0f)
+        val jit = k.kind == 0 && (k.b.scatter > 0f || k.b.sizeJitter > 0f || k.b.angleJitter > 0f || k.b.opacityJitter > 0f || k.b.spacingJitter > 0f)
         val wet = k.kind == 0 && k.b.wet > 0.01f
         o.writeByte((if (jit) 1 else 0) or (if (wet) 2 else 0)) // V14: 1 = jitter block follows, 2 = wet block follows
         if (jit) { o.writeByte(pct(k.b.scatter)); o.writeByte(pct(k.b.sizeJitter)); o.writeByte(pct(k.b.angleJitter)); o.writeByte(pct(k.b.opacityJitter)); o.writeInt(k.seed) }
@@ -86,6 +87,8 @@ object Store {
         if (imgB) { o.writeInt(k.b.tipImg); o.writeInt(k.b.texImg) }
         if (wpB) o.writeByte((k.b.wetPressure * 100f).roundToInt().coerceIn(-100, 100) + 100)
         if (k.kind == 0) {
+            // V30 dynamics are a compact fixed block on every raster stroke in a V30 document.
+            if (v30) { o.writeByte(pct(k.b.pressureRoundness)); o.writeByte(pct(k.b.tiltRotation)); o.writeByte(pct(k.b.spacingJitter)) }
             val n = k.p.size / 4
             wv(o, n)
             var px = 0; var py = 0
@@ -94,6 +97,10 @@ object Store {
                 wv(o, x - px); wv(o, y - py); px = x; py = y
                 o.writeByte((k.p[j * 4 + 2] * 64f).roundToInt().coerceIn(0, 255))
                 o.writeByte((k.p[j * 4 + 3] * 255f).roundToInt().coerceIn(0, 255))
+                if (v30) {
+                    o.writeByte(((k.tilts?.getOrNull(j) ?: 0f) / (Math.PI.toFloat() / 2f) * 255f).roundToInt().coerceIn(0, 255))
+                    o.writeByte((((k.orientations?.getOrNull(j) ?: 0f) / Math.PI.toFloat() * 127f).roundToInt() + 128).coerceIn(0, 255))
+                }
             }
             if (clipB) writeRuns(o, k.runs!!)
         } else if (k.kind == 3) {
@@ -146,6 +153,7 @@ object Store {
                 if (ext and 2 != 0) { wt = i.readUnsignedByte() / 100f; wl = i.readUnsignedByte() / 100f }
             }
             var ta2 = 0f; var fol = false; var rnd = 1f; var flw = 1f; var cap = false; var tsc = 1f; var tin = false; var tmv = false; var timg = 0; var xim = 0; var wpr = 0f
+            var pround = 0f; var trot = 0f; var sjit = 0f
             if (v >= 16) {
                 val ext2 = i.readUnsignedByte()
                 if (ext2 and 1 != 0) { ta2 = i.readShort().toFloat(); fol = i.readBoolean(); rnd = (i.readUnsignedByte() / 100f).coerceIn(0.1f, 1f) }
@@ -155,19 +163,25 @@ object Store {
                 if (ext2 and 16 != 0) wpr = ((i.readUnsignedByte() - 100) / 100f).coerceIn(-1f, 1f)
                 if (v >= 17 && ext2 and 32 != 0) clipFlag = true
             }
+            if (v >= 30 && kind == 0) { pround = i.readUnsignedByte() / 100f; trot = i.readUnsignedByte() / 100f; sjit = i.readUnsignedByte() / 100f }
             Brush("", erase, size, op, hd, sp, texture = tx, tip = tp.coerceIn(0, TIP_NAMES.size - 1), textureId = tid.coerceIn(0, TEXTURE_NAMES.size - 1), textureAmt = ta, aa = aa,
                 scatter = sc, sizeJitter = sj, angleJitter = aj, opacityJitter = oj, wet = wt, wetLength = wl,
-                flow = flw, capped = cap, wetPressure = wpr, tipImg = timg, texImg = xim, texScale = tsc, texInvert = tin, texMoving = tmv, tipAngle = ta2, tipFollow = fol, roundness = rnd)
+                flow = flw, capped = cap, wetPressure = wpr, tipImg = timg, texImg = xim, texScale = tsc, texInvert = tin, texMoving = tmv, tipAngle = ta2, tipFollow = fol, roundness = rnd,
+                pressureRoundness = pround, tiltRotation = trot, spacingJitter = sjit)
         } else Brush("", erase, size, op, hd, sp, texture = tx) // older files: plain anti-aliasing (aa 0.5), as they were drawn
         if (kind == 0) {
-            val n = rv(i); val p = FloatArray(n * 4); var px = 0; var py = 0
+            val n = rv(i); val p = FloatArray(n * 4); val tilt = if (v >= 30) FloatArray(n) else null; val orientation = if (v >= 30) FloatArray(n) else null; var px = 0; var py = 0
             for (j in 0 until n) {
                 px += rv(i); py += rv(i)
                 p[j * 4] = px / 16f; p[j * 4 + 1] = py / 16f
                 p[j * 4 + 2] = i.readUnsignedByte() / 64f; p[j * 4 + 3] = i.readUnsignedByte() / 255f
+                if (tilt != null) {
+                    tilt[j] = i.readUnsignedByte() / 255f * (Math.PI.toFloat() / 2f)
+                    orientation!![j] = (i.readUnsignedByte() - 128) / 127f * Math.PI.toFloat()
+                }
             }
             val clip = if (clipFlag) readRuns(i) else null
-            return Ink(p, color, brush, 0, clip, null, null, seed)
+            return Ink(p, color, brush, 0, clip, null, null, seed, tilt, orientation)
         }
         if (kind == 3) {
             val d = ByteArray(i.readInt()); i.readFully(d)
@@ -221,12 +235,12 @@ object Store {
     /** [embedMedia] false writes a media layer without its bytes (size 0): the reader then keeps the app-owned file:// copy. Same format, used by recovery snapshots. */
     fun write(c: Cut, out: OutputStream, embedMedia: Boolean = true) {
         val o = DataOutputStream(BufferedOutputStream(out))
-        val usesUniform = c.layers.any { it.uniformTiming || it.uniformAttached }
-        // V29 only when an anchor value does not fit the old single byte (anchor numbers above 99 are written as 1000 + number, see encodeAnchorRank). A V29 file has the V28 layout (guide counts and
-        // the Uniform flags block are always written), so `usesGuides` is also true for it. Drawings that only use anchors up to 99 are written exactly as before.
+        val usesBrushDynamics = c.layers.any { l -> l.cels.any { cel -> cel.strokes.any { k -> k.kind == 0 && (k.b.pressureRoundness > 0f || k.b.tiltRotation > 0f || k.b.spacingJitter > 0f) } } }
+        // V29/V30 use the V28 layout: guide counts and the Uniform flags block are always present.
+        val usesUniform = usesBrushDynamics || c.layers.any { it.uniformTiming || it.uniformAttached }
         val wide = c.layers.any { l -> l.cels.any { cel -> cel.strokes.any { k -> k.kind == 5 && k.m?.let { m -> (4 until m.size step 2).any { m[it] > 255f } } == true } } }
-        val usesGuides = wide || c.layers.any { l -> l.vector && l.cels.any { !it.vecCfg?.guideJoints.isNullOrEmpty() } }
-        o.writeInt(if (wide) V29 else if (usesGuides) V28 else if (usesUniform) V26 else V25); o.writeLong(c.id); o.writeUTF(c.name) // use V27 only when guide joints are present; otherwise retain the older compatible version
+        val usesGuides = usesBrushDynamics || wide || c.layers.any { l -> l.vector && l.cels.any { !it.vecCfg?.guideJoints.isNullOrEmpty() } }
+        o.writeInt(if (usesBrushDynamics) V30 else if (wide) V29 else if (usesGuides) V28 else if (usesUniform) V26 else V25); o.writeLong(c.id); o.writeUTF(c.name)
         o.writeInt(c.fps); o.writeInt(c.w); o.writeInt(c.h); o.writeInt(c.dpi)
         o.writeInt(c.layers.size)
         for (l in c.layers) {
@@ -278,7 +292,7 @@ object Store {
                 }
                 val link = l.cels.indexOfFirst { it.strokes === cel.strokes } // first cel showing this drawing; a later one is its clone
                 if (link in 0 until celIndex) { o.writeInt(link); continue }
-                o.writeInt(-1); o.writeInt(cel.strokes.size); for (k in cel.strokes) writeInk(o, k, wide)
+                o.writeInt(-1); o.writeInt(cel.strokes.size); for (k in cel.strokes) writeInk(o, k, wide || usesBrushDynamics, usesBrushDynamics)
             }
         }
         // V16: the imported stamps / textures the strokes use, so the cut opens correctly on a device that never imported them
@@ -300,7 +314,7 @@ object Store {
 
     fun read(input: InputStream, newId: Long? = null, mediaRoot: File? = null, context: Context? = null): Cut {
         val i = DataInputStream(BufferedInputStream(input))
-        val v = when (i.readInt()) { V1 -> 1; V2 -> 2; V3 -> 3; V4 -> 4; V5 -> 5; V6 -> 6; V7 -> 7; V8 -> 8; V9 -> 9; V10 -> 10; V11 -> 11; V12 -> 12; V13 -> 13; V14 -> 14; V15 -> 15; V16 -> 16; V17 -> 17; V18 -> 18; V19 -> 19; V20 -> 20; V21 -> 21; V22 -> 22; V23 -> 23; V24 -> 24; V25 -> 25; V26 -> 26; V27 -> 27; V28 -> 28; V29 -> 29; else -> throw IllegalArgumentException("Not an Inbetween cut") }
+        val v = when (i.readInt()) { V1 -> 1; V2 -> 2; V3 -> 3; V4 -> 4; V5 -> 5; V6 -> 6; V7 -> 7; V8 -> 8; V9 -> 9; V10 -> 10; V11 -> 11; V12 -> 12; V13 -> 13; V14 -> 14; V15 -> 15; V16 -> 16; V17 -> 17; V18 -> 18; V19 -> 19; V20 -> 20; V21 -> 21; V22 -> 22; V23 -> 23; V24 -> 24; V25 -> 25; V26 -> 26; V27 -> 27; V28 -> 28; V29 -> 29; V30 -> 30; else -> throw IllegalArgumentException("Not an Inbetween cut") }
         val id = i.readLong()
         val c = Cut(i.readUTF(), i.readInt(), i.readInt(), i.readInt(), i.readInt(), newId ?: id)
         c.layers.clear()

@@ -86,26 +86,26 @@ private fun shiftInk(k: Ink, dx: Int, dy: Int): Ink = when (k.kind) {
     0 -> {
         val p = k.p.copyOf(); var i = 0
         while (i + 1 < p.size) { p[i] += dx; p[i + 1] += dy; i += 4 } // (x, y, width scale, alpha scale)
-        Ink(p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), k.m, k.data, k.seed)
+        Ink(p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), k.m, k.data, k.seed, k.tilts, k.orientations)
     }
-    1 -> Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), k.m, k.data, k.seed)
+    1 -> Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), k.m, k.data, k.seed, k.tilts, k.orientations)
     2 -> {
         // The lifted pixels move with the page: M' = T(d) * M * T(-d)
         val m = k.m?.takeIf { it.size >= 9 }?.let { v ->
             val mt = Matrix(); mt.setValues(v); mt.preTranslate(-dx.toFloat(), -dy.toFloat()); mt.postTranslate(dx.toFloat(), dy.toFloat())
             FloatArray(9).also { mt.getValues(it) }
         } ?: k.m
-        Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), m, k.data, k.seed)
+        Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), m, k.data, k.seed, k.tilts, k.orientations)
     }
     3 -> {
         val m = k.m?.copyOf()
         if (m != null && m.size >= 6) { m[2] += dx; m[5] += dy } // image -> document matrix: translation column
-        Ink(k.p, k.color, k.b, k.kind, k.runs, m, k.data, k.seed)
+        Ink(k.p, k.color, k.b, k.kind, k.runs, m, k.data, k.seed, k.tilts, k.orientations)
     }
     4 -> {
         val m = k.m?.copyOf() // [cols, rows, vertices (x, y)...] in document space
         if (m != null) { var i = 2; while (i + 1 < m.size) { m[i] += dx; m[i + 1] += dy; i += 2 } }
-        Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), m, k.data, k.seed)
+        Ink(k.p, k.color, k.b, k.kind, shiftRuns(k.runs, dx, dy), m, k.data, k.seed, k.tilts, k.orientations)
     }
     else -> k
 }

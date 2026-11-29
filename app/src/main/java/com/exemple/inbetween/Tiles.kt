@@ -194,7 +194,7 @@ class TileSet {
                     val sink = if (capped) TileSink(target, false, this) else TileSink(this, ink.b.erase, null, clip)
                     val s = PathStamper(sink, ink.b, ink.color, ink.seed)
                     var i = 0
-                    while (i < ink.p.size) { s.add(ink.p[i], ink.p[i + 1], ink.p[i + 2], ink.p[i + 3]); i += 4 }
+                    while (i < ink.p.size) { s.add(ink.p[i], ink.p[i + 1], ink.p[i + 2], ink.p[i + 3], ink.tilts?.getOrNull(i / 4) ?: 0f, ink.orientations?.getOrNull(i / 4) ?: 0f); i += 4 }
                     s.finish()
                     sink.endClip()
                     if (capped) { compositeFrom(target, ink.b.opacity, clip); target.clear() }

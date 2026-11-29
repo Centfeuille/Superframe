@@ -681,10 +681,10 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
     fun feedEv(ev: MotionEvent, s: Session) {
         for (h in 0 until ev.historySize) {
             val d = toDoc(ev.getHistoricalX(h), ev.getHistoricalY(h))
-            s.feed(d.x, d.y, ev.getHistoricalPressure(h), ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h), ev.getHistoricalEventTime(h))
+            s.feed(d.x, d.y, ev.getHistoricalPressure(h), ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h), ev.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, h), ev.getHistoricalEventTime(h))
         }
         val d = toDoc(ev.x, ev.y)
-        s.feed(d.x, d.y, ev.pressure, ev.getAxisValue(MotionEvent.AXIS_TILT), ev.eventTime)
+        s.feed(d.x, d.y, ev.pressure, ev.getAxisValue(MotionEvent.AXIS_TILT), ev.getAxisValue(MotionEvent.AXIS_ORIENTATION), ev.eventTime)
     }
 
     fun commitOp(l: Layer, ink: Ink) {
