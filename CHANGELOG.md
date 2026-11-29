@@ -1,3 +1,13 @@
+## 2026-11-29 (13) — Eight new built-in brush textures
+- AI model: GPT-6
+- Category: Added (no `.inb` format change)
+- Request: expand the built-in brush texture collection with Graphite, Dry Brush, Charcoal, Washi, Halftone, Watercolor, Crosshatch and Woodcut.
+- `Engine.kt`: appended texture ids 5–12 and added distinct procedural patterns. Graphite uses layered tooth and directional grain; Dry Brush uses broken bristle tracks; Charcoal uses dusty multi-scale grain and flecks; Washi uses fine fibres; Halftone uses a regular dot lattice; Watercolor uses soft pooled pigment and granulation; Crosshatch uses two crossing line families; Woodcut uses wandering carved channels. All are generated as seamless 128 x 128 tiles and use the existing strength, invert, scale and anchoring pipeline.
+- `Panels.kt` already builds both the brush picker and vector-line texture picker from `TEXTURE_NAMES`; no UI code or serialized texture ids needed changing. Existing ids 0–4 are preserved and new ids are append-only.
+- `WhatsNew.kt`: release note 115. `PROJECT_MEMORY.md`: updated brush texture inventory and rendering details.
+- Files: `Engine.kt`, `WhatsNew.kt`, `PROJECT_MEMORY.md`, `CHANGELOG.md`.
+- Validation: source-level inspection and whitespace/diff checks only. Not compiled or run on a device. Follow-up: build the app; inspect all eight swatches and draw long strokes at multiple texture scales, strengths and invert states, including vector lines. Verify tile seams are not visible at the chosen zoom levels.
+
 ## 2026-11-29 (12) — Keyboard shortcuts shown directly in Settings, two columns
 - AI model: Claude
 - Category: Changed (no `.inb` or `keybinds.json` format change)

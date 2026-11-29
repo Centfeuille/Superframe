@@ -53,7 +53,7 @@ private object Tips {
 }
 
 // ---------- brush textures: seamless 128 px tiles anchored to the document (paper tooth stays put under the pen) ----------
-val TEXTURE_NAMES = listOf("None", "Paper", "Canvas", "Stipple", "Hatch")
+val TEXTURE_NAMES = listOf("None", "Paper", "Canvas", "Stipple", "Hatch", "Graphite", "Dry Brush", "Charcoal", "Washi", "Halftone", "Watercolor", "Crosshatch", "Woodcut")
 object Textures {
     private const val N = 128
     private fun lattice(i: Int, j: Int, period: Int): Float = hash((Math.floorMod(i, period)).toFloat() * 1.7f + 3f, (Math.floorMod(j, period)).toFloat() * 2.3f + 5f)
@@ -65,13 +65,70 @@ object Textures {
         val a = lattice(i, j, period); val b = lattice(i + 1, j, period); val c = lattice(i, j + 1, period); val d = lattice(i + 1, j + 1, period)
         return (a + (b - a) * fx) * (1f - fy) + (c + (d - c) * fx) * fy
     }
-    /** 1 = full ink, lower = less ink at that pixel. */
-    private fun ink(id: Int, x: Int, y: Int): Float = when (id) {
-        1 -> { val v = noise(x.toFloat(), y.toFloat(), 4) * 0.65f + noise(x.toFloat(), y.toFloat(), 2) * 0.35f; (0.12f + 0.88f * smooth(((v - 0.25f) / 0.4f).coerceIn(0f, 1f))) }
-        2 -> { val u = abs(sin(PI.toFloat() * x / 4f)); val w = abs(sin(PI.toFloat() * y / 4f)); 0.35f + 0.65f * (if (((x / 4) + (y / 4)) % 2 == 0) u else w) }
-        3 -> if (hash(x.toFloat() + 0.5f, y.toFloat() + 0.5f) > 0.45f) 1f else 0.08f
-        4 -> if ((x + y) % 8 < 4) 1f else 0.12f
-        else -> 1f
+    /** 1 = full ink, lower = less ink at that pixel. Every pattern repeats on the 128 px tile. */
+    private fun ink(id: Int, x: Int, y: Int): Float {
+        val xf = x.toFloat() + 0.5f
+        val yf = y.toFloat() + 0.5f
+        fun n(cell: Int) = noise(xf, yf, cell)
+        return when (id) {
+            1 -> { val v = n(4) * 0.65f + n(2) * 0.35f; 0.12f + 0.88f * smooth(((v - 0.25f) / 0.4f).coerceIn(0f, 1f)) }
+            2 -> { val u = abs(sin(PI.toFloat() * x / 4f)); val w = abs(sin(PI.toFloat() * y / 4f)); 0.35f + 0.65f * (if (((x / 4) + (y / 4)) % 2 == 0) u else w) }
+            3 -> if (lattice(x, y, N) > 0.45f) 1f else 0.08f
+            4 -> if ((x + y) % 8 < 4) 1f else 0.12f
+            // Graphite: soft layered tooth, fine directional pencil grain and occasional paper flecks.
+            5 -> {
+                val tooth = n(8) * 0.42f + n(4) * 0.34f + n(2) * 0.24f
+                val grain = 0.78f + 0.22f * (0.5f + 0.5f * sin(2f * PI.toFloat() * (yf + 0.22f * sin(xf * PI.toFloat() / 16f)) / 4f))
+                (0.18f + 0.82f * smooth(((tooth * grain - 0.18f) / 0.7f).coerceIn(0f, 1f)))
+            }
+            // Dry brush: broken, horizontal bristle tracks with uneven pigment deposits.
+            6 -> {
+                val track = abs(sin(2f * PI.toFloat() * yf / 8f + 0.35f * (n(16) - 0.5f)))
+                val breakup = n(4) * 0.62f + n(2) * 0.38f
+                if (track < 0.42f && breakup > 0.22f) (0.22f + 0.78f * breakup) else 0.06f + 0.12f * breakup
+            }
+            // Charcoal: broad dusty masses, granular midtones and scattered darker particles.
+            7 -> {
+                val dust = n(16) * 0.48f + n(8) * 0.32f + n(2) * 0.20f
+                val fleck = lattice(floor(xf / 2f).toInt(), floor(yf / 2f).toInt(), N / 2)
+                (0.08f + 0.92f * smooth(((dust + (if (fleck > 0.84f) 0.16f else 0f) - 0.24f) / 0.62f).coerceIn(0f, 1f)))
+            }
+            // Washi: fine, mostly vertical paper fibres over a soft handmade-paper base.
+            8 -> {
+                val fibre = abs(sin(2f * PI.toFloat() * xf / 4f + 0.45f * (n(16) - 0.5f)))
+                val base = n(8) * 0.55f + n(2) * 0.45f
+                (0.48f + 0.34f * base + 0.18f * (1f - fibre)).coerceIn(0f, 1f)
+            }
+            // Halftone: clean, evenly spaced dots with a tiny organic variation in dot radius.
+            9 -> {
+                val dx = Math.floorMod(x, 8).toFloat() - 3.5f
+                val dy = Math.floorMod(y, 8).toFloat() - 3.5f
+                val r = 2.35f + (n(8) - 0.5f) * 0.35f
+                0.08f + 0.92f * (1f - smooth(((hypot(dx, dy) - r) / 0.8f).coerceIn(0f, 1f)))
+            }
+            // Watercolor: softly pooled pigment edges with fine granulation inside each wash.
+            10 -> {
+                val wash = n(16) * 0.48f + n(8) * 0.30f + n(4) * 0.22f
+                val edge = 1f - abs(n(8) - 0.5f) * 2f
+                val granule = n(2)
+                (0.16f + 0.60f * wash + 0.16f * edge + 0.08f * granule).coerceIn(0f, 1f)
+            }
+            // Crosshatch: two crossing families of fine engraved lines, unlike the single Hatch pattern.
+            11 -> {
+                val a = abs(sin(2f * PI.toFloat() * (x + y) / 8f))
+                val b = abs(sin(2f * PI.toFloat() * (x - y) / 8f))
+                val lines = min(a, b)
+                (0.10f + 0.90f * (1f - smooth(((lines - 0.16f) / 0.32f).coerceIn(0f, 1f))))
+            }
+            // Woodcut: long, gently wandering carved channels with occasional ink breaks.
+            12 -> {
+                val wander = 1.8f * sin(2f * PI.toFloat() * yf / 32f) + 0.7f * sin(2f * PI.toFloat() * yf / 16f)
+                val ridge = abs(sin(2f * PI.toFloat() * (xf + wander) / 8f))
+                val grain = n(16) * 0.55f + n(4) * 0.45f
+                if (ridge < 0.30f && grain > 0.20f) 0.18f + 0.82f * grain else 0.08f + 0.10f * grain
+            }
+            else -> 1f
+        }
     }
     private val tiles = HashMap<Int, Bitmap>()
     /** Seamless ALPHA_8 tile for texture [id] at strength [amt] (0..1), or null for "None". Alpha 255 = full ink. */

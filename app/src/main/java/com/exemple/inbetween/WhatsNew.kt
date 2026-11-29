@@ -38,6 +38,14 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            115, "2026-11-29", "Eight new built-in brush textures",
+            listOf(
+                "Brush textures now include Graphite, Dry Brush, Charcoal, Washi, Halftone, Watercolor, Crosshatch and Woodcut, alongside Paper, Canvas, Stipple and Hatch.",
+                "The new textures use the existing texture strength, scale and invert controls, and are also available in the shared texture picker for vector line filtering.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             114, "2026-11-29", "Keyboard shortcuts in Settings",
             listOf(
                 "Settings > Keyboard now shows all shortcuts directly on the page, in two columns. Tap a key to change it, + adds another, x removes one.",

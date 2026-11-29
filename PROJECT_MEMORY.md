@@ -107,6 +107,7 @@ Additional behavior:
 - Brush presets: Ink pen, Fine liner, Pencil, Marker, Soft brush.
 - Eraser presets: Hard eraser, Soft eraser, Pencil eraser.
 - Parameters include size, opacity, hardness, spacing, pressure curves, tilt-to-width, taper, texture, stabilization method and strength.
+- Built-in texture ids/names in `Engine.kt` (`TEXTURE_NAMES` / `Textures.ink`): 0 None, 1 Paper, 2 Canvas, 3 Stipple, 4 Hatch, 5 Graphite, 6 Dry Brush, 7 Charcoal, 8 Washi, 9 Halftone, 10 Watercolor, 11 Crosshatch, 12 Woodcut. New patterns are procedural seamless 128 x 128 ALPHA_8 tiles, cached by texture id, strength and invert; they use the existing page-anchored / stroke-moving shader transform and existing texture controls. `Panels.kt` builds the brush and vector-line texture pickers from `TEXTURE_NAMES`, so both receive the new choices without a separate UI list. Existing numeric ids are unchanged; the additions are append-only and do not require a document-format migration.
 - Stabilization methods include None, Lazy follow, One Euro, Moving average and Spline.
 - Presets can be selected, edited, renamed, copied, deleted, reset, saved and exported.
 - Presets persist in "brushes.json".
