@@ -55,18 +55,30 @@ data class VectorPoint(
 )
 
 /**
- * Preview colour of anchor number [rank] when the stroke has [count] anchors: a gradient through blue, red, yellow spread over the numbers, so with three anchors
- * they are the three primaries (blue, red, yellow) and more anchors fill in the colours between. The NUMBER is what pairs points between keyframes, not the colour.
+ * Preview colour of the anchor that is number [rank] of [count] on a line: a gradient with equally spaced stops, blue, cyan, green, yellow, orange, red (the spectrum, so the
+ * steps are about as far apart to the eye everywhere). One anchor is blue, two are blue and red. The NUMBER is what pairs points between keyframes, not the colour.
+ * Use [AnchorRanks] to get the rank of a number among the numbers of a line (a line with the numbers 7..10 still runs from blue to red).
  */
 fun anchorColor(rank: Int, count: Int): Long {
-    val stops = longArrayOf(0xFF2979FF, 0xFFE53935, 0xFFFDD835)
+    val stops = longArrayOf(0xFF2979FF, 0xFF00BCD4, 0xFF43A047, 0xFFFDD835, 0xFFFB8C00, 0xFFE53935)
     val n = maxOf(count, rank, 1)
     if (n == 1) return stops[0]
-    if (n == 2) return stops[(rank - 1).coerceIn(0, 1)]
-    val t = ((rank - 1).coerceIn(0, n - 1).toFloat() / (n - 1)) * 2f
-    val i = kotlin.math.floor(t).toInt().coerceIn(0, 1); val f = t - i
+    val t = ((rank - 1).coerceIn(0, n - 1).toFloat() / (n - 1)) * (stops.size - 1)
+    val i = kotlin.math.floor(t).toInt().coerceIn(0, stops.size - 2); val f = t - i
     fun ch(sh: Int) = (((stops[i] shr sh) and 255) * (1f - f) + ((stops[i + 1] shr sh) and 255) * f).toInt().coerceIn(0, 255).toLong()
     return (0xFFL shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+}
+
+/** The anchor numbers of one line in ascending order: [color] gives the spectrum colour of a number by its rank among them, so the colours spread over the whole gradient whatever the numbers are. */
+class AnchorRanks(points: List<VectorPoint>) {
+    private val order: Map<Int, Int>
+    private val count: Int
+    init {
+        val nums = points.map { it.anchor }.filter { it > 0 }.distinct().sorted()
+        order = nums.withIndex().associate { (i, a) -> a to i + 1 }
+        count = nums.size
+    }
+    fun color(anchor: Int): Long = anchorColor(order[anchor] ?: 1, count)
 }
 
 /** Anchor colors in rank order, by colour theory: the three primaries (blue first), the three secondaries, then the six tertiaries. */
@@ -2017,7 +2029,7 @@ fun swapVectorCel(layer: Layer, old: Cel, strokes: List<VectorStroke>) {
         if (!c.sameDrawing(old)) continue
         // The fresh cel's tiles are built here, before it reaches the timeline: the canvas draws a cel only when its tile set exists, so without this the whole layer blinked off until a background rebuild finished.
         val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; TileCache.get(fresh.strokes); shared = fresh }
-        n.persistent = c.persistent; n.inbetweenName = c.inbetweenName; n.vecCfg = c.vecCfg
+        n.persistent = c.persistent; n.key = c.key; n.vecCfg = c.vecCfg
         layer.cels[i] = n
     }
 }
@@ -2160,7 +2172,6 @@ fun createDraggedInbetween(cut: Cut, layer: Layer, time: Int, t: Float, keepLeng
         if (p.dur > 1) p.dur -= 1
         else if (keepLength && c.dur > 1) c.dur -= 1
         layer.cels.add(i, cel)
-        nameAsInbetween(layer, i) // the frame the drag creates is an in-between of the drawing before it (shown as 3a, 3b ... on the timeline), part of the same undo step
     }
     return true
 }
@@ -2226,9 +2237,8 @@ fun interpolateIntoFrame(cut: Cut, ed: Editor, layer: Layer, a: Cel, m: Cel, b: 
         val f = Cel(m.dur)
         strokes.forEach { f.strokes.add(it.toInk()) }
         TileCache.get(f.strokes)
-        f.persistent = m.persistent; f.inbetweenName = m.inbetweenName; f.vecCfg = m.vecCfg
+        f.persistent = m.persistent; f.key = m.key; f.vecCfg = m.vecCfg
         layer.cels[mi] = f
-        if (f.inbetweenName.isBlank()) nameAsInbetween(layer, mi) // the middle frame now holds a generated in-between: marked as one on the timeline (a name it already has is kept)
         fresh = f
     }
     val f = fresh ?: return false

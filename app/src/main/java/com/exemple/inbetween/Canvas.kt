@@ -2694,13 +2694,13 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                 val pointView = if (ed.tool == 2) ed.vecPointView else 0
                 if (vecPrevLayer == null) for ((si, vs) in vecShowStrokes.withIndex()) {
                     if (vs.points.size > 1 && ed.tool != 2) drawPoly(vs.points.map { Offset(it.x, it.y) }, vs.isClosed, Color(0xAA3B82F6), 1.2f * px1) // the thin blue centreline is not drawn with the Selection tool
-                    val anchorCount = vs.points.maxOfOrNull { it.anchor } ?: 0
+                    val anchorCols = AnchorRanks(vs.points)
                     for ((pi, vp) in vs.points.withIndex()) {
                         if (pointView == 2 || (pointView == 1 && vp.anchor <= 0)) continue
                         val picked = ed.vecSel.contains(vecKey(si, pi))
                         val e = vp.elevationOffset
                         val r = (3.5f + kotlin.math.min(abs(e), 12f) * 0.25f + (if (vp.anchor > 0) 2.5f else 0f)) * px1
-                        val tint = if (vp.anchor > 0) Color(anchorColor(vp.anchor, anchorCount)) else if (picked) Color(0xFFFF9800) else if (e > 0.5f) Color(0xFF66BB6A) else if (e < -0.5f) Color(0xFFAB47BC) else Color.White
+                        val tint = if (vp.anchor > 0) Color(anchorCols.color(vp.anchor)) else if (picked) Color(0xFFFF9800) else if (e > 0.5f) Color(0xFF66BB6A) else if (e < -0.5f) Color(0xFFAB47BC) else Color.White
                         if (vp.hidden) { // invisible point: a hollow ring (orange when selected), its anchor number is still shown
                             drawCircle(if (picked) Color(0xFFFF9800) else Color(0xFF9CA3AF), r, Offset(vp.x, vp.y), style = Stroke(1.6f * px1))
                         } else drawCircle(tint, r, Offset(vp.x, vp.y))
@@ -2743,8 +2743,8 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                     if (shown != null) VectorTessellator.draw(cv.nativeCanvas, shown.copy(color = (if (gv.shownClaimed) 0xFFFFA726 else 0xFF22D3EE).toInt(), opacity = 0.28f + 0.42f * pulse), gp)
                 }
                 if (shown == null) return@let
-                val gc = shown.points.maxOfOrNull { it.anchor } ?: 0
-                val np = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * px1; typeface = android.graphics.Typeface.DEFAULT_BOLD; color = android.graphics.Color.WHITE }
+                val gCols = AnchorRanks(shown.points)
+                val np = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 17f * px1; typeface = android.graphics.Typeface.DEFAULT_BOLD; color = android.graphics.Color.WHITE }
                 // the way the line should be drawn: arrows along the shown ghost line
                 val gArrows = LineGhost.arrowMarks(VectorTessellator.centerline(shown.points, shown.isClosed), shown.isClosed, LineGhost.runsForward(shown), 90f * px1)
                 val aS = 7f * px1
@@ -2761,10 +2761,16 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                     drawPath(tri, Color.White.copy(alpha = 0.7f + 0.3f * pulse))
                     ai += 4
                 }
-                shown.points.forEachIndexed { vi, vp -> if (vp.anchor > 0 && LineGhost.showsAnchor(shown, vi)) { // only the end points of the ghost line are marked
-                    drawCircle(Color.White.copy(alpha = 0.9f), 6f * px1, Offset(vp.x, vp.y))
-                    drawCircle(Color(anchorColor(vp.anchor, gc)).copy(alpha = 0.55f + 0.45f * pulse), 4.5f * px1, Offset(vp.x, vp.y))
-                    drawIntoCanvas { cv -> cv.nativeCanvas.drawText(vp.anchor.toString(), vp.x + 7f * px1, vp.y - 7f * px1, np) }
+                // every anchor point of the shimmering ghost line, with its number (big, dark outline so it reads on any drawing)
+                val npo = android.graphics.Paint(np).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 4f * px1; strokeJoin = android.graphics.Paint.Join.ROUND; color = android.graphics.Color.argb(230, 11, 18, 32) }
+                shown.points.forEach { vp -> if (vp.anchor > 0) {
+                    drawCircle(Color.White.copy(alpha = 0.95f), 8.5f * px1, Offset(vp.x, vp.y))
+                    drawCircle(Color(gCols.color(vp.anchor)).copy(alpha = 0.6f + 0.4f * pulse), 6.5f * px1, Offset(vp.x, vp.y))
+                    drawIntoCanvas { cv ->
+                        val label = vp.anchor.toString()
+                        cv.nativeCanvas.drawText(label, vp.x + 10f * px1, vp.y - 9f * px1, npo)
+                        cv.nativeCanvas.drawText(label, vp.x + 10f * px1, vp.y - 9f * px1, np)
+                    }
                 } }
             }
             val sel = cut.layer
@@ -2972,10 +2978,10 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                 val asp = (bw / bh).coerceIn(0.4f, 2.5f)
                 val wDp = if (asp >= 1f) 170f else max(90f, 170f * asp)
                 val hDp = if (asp >= 1f) max(90f, 170f / asp) else 170f
-                val anchorMax = ghostLine.points.maxOfOrNull { it.anchor } ?: 0
+                val inCols = AnchorRanks(ghostLine.points)
                 val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                 Canvas(
-                    Modifier.align(Alignment.TopStart).zIndex(3f).padding(10.dp).size(wDp.dp, hDp.dp)
+                    Modifier.align(Alignment.TopStart).zIndex(3f).padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = (10f + ed.miniTlH).dp).size(wDp.dp, hDp.dp)
                         .background(Color(0xE6111827), shape)
                         .border(1.dp, Color(0x6622D3EE), shape)
                         .clipToBounds()
@@ -2993,7 +2999,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                     gScr.forEachIndexed { i, q -> val mp = m(q); if (i == 0) path.moveTo(mp.x, mp.y) else path.lineTo(mp.x, mp.y) }
                     if (ghostLine.isClosed) path.close()
                     drawPath(path, Color(0xFF22D3EE), style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    val np = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.dp.toPx(); typeface = android.graphics.Typeface.DEFAULT_BOLD; color = android.graphics.Color.WHITE }
+                    val np = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 14.dp.toPx(); typeface = android.graphics.Typeface.DEFAULT_BOLD; color = android.graphics.Color.WHITE }
                     // arrows: the way the line should be drawn (the drawn curve, mapped like the points)
                     val cl = VectorTessellator.centerline(ghostLine.points, ghostLine.isClosed)
                     val clScr = FloatArray(cl.size)
@@ -3013,12 +3019,17 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                         drawPath(tri, Color.White)
                         ai += 4
                     }
+                    val npo = android.graphics.Paint(np).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 3.dp.toPx(); strokeJoin = android.graphics.Paint.Join.ROUND; color = android.graphics.Color.argb(230, 11, 18, 32) }
                     ghostLine.points.forEachIndexed { i, vp ->
-                        if (vp.anchor > 0 && LineGhost.showsAnchor(ghostLine, i)) { // only the end points of the ghost line are marked
+                        if (vp.anchor > 0) { // every anchor point of the ghost line, with its number
                             val mp = m(gScr[i])
-                            drawCircle(Color.White, 5.dp.toPx(), mp)
-                            drawCircle(Color(anchorColor(vp.anchor, anchorMax)), 3.5.dp.toPx(), mp)
-                            drawIntoCanvas { cv -> cv.nativeCanvas.drawText(vp.anchor.toString(), mp.x + 6.dp.toPx(), mp.y - 5.dp.toPx(), np) }
+                            drawCircle(Color.White, 6.5.dp.toPx(), mp)
+                            drawCircle(Color(inCols.color(vp.anchor)), 4.8.dp.toPx(), mp)
+                            drawIntoCanvas { cv ->
+                                val label = vp.anchor.toString()
+                                cv.nativeCanvas.drawText(label, mp.x + 8.dp.toPx(), mp.y - 6.dp.toPx(), npo)
+                                cv.nativeCanvas.drawText(label, mp.x + 8.dp.toPx(), mp.y - 6.dp.toPx(), np)
+                            }
                         }
                     }
                 }
@@ -3027,7 +3038,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         // The bar shows only the selected guide. Guide settings remain independent in Persp.
         val selectedPerspective = cut.layer?.takeIf { it.kind == 3 && it.visible && !cut.playing }?.persp
         if (selectedPerspective != null) {
-            Column(Modifier.align(Alignment.TopStart).zIndex(3f).padding(start = 10.dp, top = 6.dp).background(Color(0xDD202124), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+            Column(Modifier.align(Alignment.TopStart).zIndex(3f).padding(start = 10.dp, top = (6f + ed.miniTlH).dp).background(Color(0xDD202124), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
                 Text(
                     if (activePerspectiveGuide == 0) "HORIZON" else "PERPENDICULAR",
                     color = MaterialTheme.colorScheme.primary,
@@ -3106,7 +3117,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         if (!cut.playing) VectorInterpolationHost(cut, ed)
         if (!cut.playing) VectorFillBar(cut, ed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).zIndex(5f))
         if (!cut.playing) VectorInkBar(cut, ed, Modifier.align(if (AppSettings.leftHanded) Alignment.BottomEnd else Alignment.BottomStart).padding(start = if (AppSettings.leftHanded) 0.dp else 14.dp, end = if (AppSettings.leftHanded) 14.dp else 0.dp, bottom = 14.dp).zIndex(6f))
-        if (!cut.playing) VectorShapeBar(cut, ed, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp).zIndex(6f)) // shape flip: top right (VectorShapes.kt)
+        if (!cut.playing) VectorShapeBar(cut, ed, Modifier.align(Alignment.TopEnd).padding(top = (14f + ed.miniTlH).dp, end = 14.dp).zIndex(6f)) // shape flip: top right (VectorShapes.kt)
         ClipboardBar(ed, cut, Modifier.align(if (AppSettings.leftHanded) Alignment.BottomStart else Alignment.BottomEnd).padding(start = if (AppSettings.leftHanded) 14.dp else 0.dp, end = if (AppSettings.leftHanded) 0.dp else 14.dp, bottom = 14.dp).zIndex(5f))
         // Selection widget bar: follows the selection (and its transform) instead of staying at the top of the screen
         if ((ed.sel != null || ed.xform != null) && !(ed.outOfPeg && ed.outOfPegSide != 0) && !cut.playing) {

@@ -1246,9 +1246,6 @@ object LineGhost {
         return s.copy(points = keep.map { moved[it] })
     }
 
-    /** The ghost shows only the anchors of its end points (an open line, or a closed line that kept its two ends); a closed line has no ends, so its anchors all show. */
-    fun showsAnchor(g: VectorStroke, i: Int): Boolean = (g.isClosed && !AutoAnchors.seamEnds(g)) || i == 0 || i == g.points.lastIndex
-
     /**
      * True when the ghost line is to be drawn along its point order (the end with the lower number is its first point, which is how a trace reads it, see `AutoAnchors.inherit`);
      * false = against it. A closed line and a line whose ends are not both numbered read along the point order.

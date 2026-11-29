@@ -44,16 +44,16 @@ class Cel(dur: Int = 1, linkedStrokes: androidx.compose.runtime.snapshots.Snapsh
     val strokes: androidx.compose.runtime.snapshots.SnapshotStateList<Ink> = linkedStrokes ?: mutableStateListOf<Ink>()
     /** Timeline annotation: keep this drawing visible as a persistent canvas reference. */
     var persistent by mutableStateOf(false)
-    /** Optional animation inbetween label, e.g. 1a, 1b. */
-    var inbetweenName by mutableStateOf("")
+    /** Timeline keyframe flag ("Set selected frames as keyframes"): the frame is drawn purple and the keyframe shortcuts stop on it. Saved in the old label slot of the cel ("k"). */
+    var key by mutableStateOf(false)
     /** Vector layers only: how the span that starts at this keyframe is interpolated / baked (null = defaults). Saved in V24. */
     var vecCfg by mutableStateOf<InterpolationConfig?>(null)
     /** Bumped when the strokes are edited in place (point drag) so cached live-interpolated frames built from this key are rebuilt. */
     var vecRev = 0
-    fun copy() = Cel(dur).also { it.strokes.addAll(strokes); it.persistent = persistent; it.inbetweenName = inbetweenName; it.vecCfg = vecCfg }
+    fun copy() = Cel(dur).also { it.strokes.addAll(strokes); it.persistent = persistent; it.key = key; it.vecCfg = vecCfg }
     fun emptyCopy() = Cel(dur).also { it.vecCfg = vecCfg }
     /** Non-unique copy: same drawing, own duration. */
-    fun cloneLinked() = Cel(dur, strokes).also { it.persistent = persistent; it.inbetweenName = inbetweenName; it.vecCfg = vecCfg }
+    fun cloneLinked() = Cel(dur, strokes).also { it.persistent = persistent; it.key = key; it.vecCfg = vecCfg }
     /** True when [other] shows the same drawing (this cel or a clone of it). */
     fun sameDrawing(other: Cel) = strokes === other.strokes
 }
@@ -175,7 +175,7 @@ fun Cut.transformFor(layer: Layer, t: Int): GroupTransform {
 
 class LSnap(
     val layer: Layer, val name: String, val visible: Boolean, val locked: Boolean, val opacity: Float, val group: Int, val collapsed: Boolean,
-    val cels: List<Cel>, val durs: List<Int>, val persistent: List<Boolean>, val inbetweenNames: List<String>, val keys: List<List<CamKey>>?, val camW: Int, val camH: Int,
+    val cels: List<Cel>, val durs: List<Int>, val persistent: List<Boolean>, val keyFlags: List<Boolean>, val keys: List<List<CamKey>>?, val camW: Int, val camH: Int,
     val transformFolder: Boolean, val transformChannels: List<List<CamKey>>, val vps: List<Vp>?, val horizon: Float, val center: Float, val perspState: PerspSnapshot?,
     val mediaUri: String, val mediaDurationMs: Long, val mediaDurationFrames: Int, val mediaStartFrame: Int,
     val mediaX: Float, val mediaY: Float, val mediaScale: Float, val mediaRotation: Float,
@@ -310,7 +310,7 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
 
     // ----- undo / redo: strokes AND every timeline change, in order -----
     fun snap() = Snap(layers.map { l ->
-        LSnap(l, l.name, l.visible, l.locked, l.opacity, l.group, l.collapsed, l.cels.toList(), l.cels.map { it.dur }, l.cels.map { it.persistent }, l.cels.map { it.inbetweenName },
+        LSnap(l, l.name, l.visible, l.locked, l.opacity, l.group, l.collapsed, l.cels.toList(), l.cels.map { it.dur }, l.cels.map { it.persistent }, l.cels.map { it.key },
             l.cam?.let { listOf(it.xs.toList(), it.ys.toList(), it.ss.toList(), it.rs.toList()) }, l.cam?.w ?: 0, l.cam?.h ?: 0,
             l.transformFolder, l.transformChannels().map { it.toList() }, l.persp?.vps?.toList(), l.persp?.horizon ?: 0f, l.persp?.center ?: 0f, l.persp?.snapshot(), l.mediaUri, l.mediaDurationMs, l.mediaDurationFrames, l.mediaStartFrame, l.mediaX, l.mediaY, l.mediaScale, l.mediaRotation, l.cels.map { it.vecCfg }, l.uniformTiming, l.uniformAttached)
     }, layerId, time)
@@ -327,7 +327,7 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
         for (ls in s.layers) {
             val l = ls.layer
             l.name = ls.name; l.visible = ls.visible; l.locked = ls.locked; l.opacity = ls.opacity; l.group = ls.group; l.collapsed = ls.collapsed
-            l.cels.clear(); l.cels.addAll(ls.cels); ls.cels.forEachIndexed { i, c -> c.dur = ls.durs[i]; c.persistent = ls.persistent.getOrElse(i) { false }; c.inbetweenName = ls.inbetweenNames.getOrElse(i) { "" }; c.vecCfg = ls.vecCfgs.getOrNull(i) }
+            l.cels.clear(); l.cels.addAll(ls.cels); ls.cels.forEachIndexed { i, c -> c.dur = ls.durs[i]; c.persistent = ls.persistent.getOrElse(i) { false }; c.key = ls.keyFlags.getOrElse(i) { false }; c.vecCfg = ls.vecCfgs.getOrNull(i) }
             l.transformFolder = ls.transformFolder; l.uniformTiming = ls.uniformTiming; l.uniformAttached = ls.uniformAttached; l.mediaUri = ls.mediaUri; l.mediaDurationMs = ls.mediaDurationMs; l.mediaDurationFrames = ls.mediaDurationFrames; l.mediaStartFrame = ls.mediaStartFrame; l.mediaX = ls.mediaX; l.mediaY = ls.mediaY; l.mediaScale = ls.mediaScale; l.mediaRotation = ls.mediaRotation; for (ci in 0..3) { l.transformChan(ci).clear(); l.transformChan(ci).addAll(ls.transformChannels[ci]) }
             l.cam?.let { c ->
                 val k = ls.keys
@@ -676,7 +676,7 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
             l.cels.clear()
             if (keep) { // clones (frames sharing one drawing) stay clones of each other in the copy; only the first of each group is a regular copy
                 val made = IdentityHashMap<Any, Cel>()
-                src.cels.forEach { c -> val first = made[c.strokes]; l.cels.add(if (first == null) c.copy().also { made[c.strokes] = it } else first.cloneLinked().also { it.dur = c.dur; it.persistent = c.persistent; it.inbetweenName = c.inbetweenName; it.vecCfg = c.vecCfg }) }
+                src.cels.forEach { c -> val first = made[c.strokes]; l.cels.add(if (first == null) c.copy().also { made[c.strokes] = it } else first.cloneLinked().also { it.dur = c.dur; it.persistent = c.persistent; it.key = c.key; it.vecCfg = c.vecCfg }) }
             } else src.cels.forEach { l.cels.add(it.emptyCopy()) }
             l.opacity = src.opacity; l.visible = src.visible; l.group = src.group
             layers.add(layers.indexOf(src) + 1, l); layerId = l.id; selAll = -1
@@ -1113,6 +1113,10 @@ class Editor : ViewModel() {
     fun resetReferencePose(cel: Cel?) { if (cel != null) referencePoses.remove(cel) }
     fun resetReferencePoses(cut: Cut) { cut.layers.forEach { l -> l.cels.forEach { referencePoses.remove(it) } } }
     var cutDraft by mutableStateOf<CutDraft?>(null) // Cut settings panel open (pending values); null = closed
+    var hintText by mutableStateOf("")                 // the indicator at the top centre of the canvas (sub-tool changed with its shortcut): text and a counter that restarts its fade-out
+    var hintStamp by mutableIntStateOf(0)
+    fun showHint(text: String) { hintText = text; hintStamp++ }
+    var miniTlH by mutableFloatStateOf(0f)        // fullscreen: dp the top widgets must clear (the lip under the top bar, plus the current-layer timeline while it is open)
     var miniTl by mutableStateOf(false)           // fullscreen: single-layer minimal timeline unfolded
     var miniLayers by mutableStateOf(false)       // fullscreen: layer list unfolded under the current-layer button
     var timelineH by mutableFloatStateOf(190f) // dp
@@ -1177,28 +1181,5 @@ fun drawingNumber(layer: Layer, index: Int): Int {
     return n
 }
 
-/** Bijective base-26 letters for an in-between: 1 -> a ... 26 -> z, 27 -> aa. */
-private fun inbetweenLetters(n: Int): String { var q = n; var s = ""; while (q > 0) { q--; s = ('a'.code + q % 26).toChar() + s; q /= 26 }; return s }
-
-/**
- * Names the frame at [idx] an in-between of the drawing before it (3a, 3b, ...). The number is that of the nearest earlier frame that is not itself an in-between
- * (frames for which [skip] is true are stepped over too, for several frames named together); the letter is the first one after those already used before this frame
- * that no other frame of the layer carries. This is the naming of the timeline's "Set inbetweens" button; the frames the interpolation drag makes use it as well.
- * Call it inside the undoable step that creates / changes the frame ([Cut.record]), so the name is part of the same undo snapshot.
- */
-fun nameAsInbetween(layer: Layer, idx: Int, skip: (Cel) -> Boolean = { false }) {
-    val cels = layer.cels
-    if (idx !in cels.indices) return
-    var base = idx - 1
-    while (base >= 0 && (skip(cels[base]) || cels[base].inbetweenName.isNotBlank())) base--
-    val baseNumber = if (base < 0) 1 else drawingNumber(layer, base)
-    val mine = Regex("$baseNumber[a-z]+")
-    val used = HashSet<String>()
-    for ((i, c) in cels.withIndex()) if (i != idx && c.inbetweenName.isNotBlank()) used.add(c.inbetweenName)
-    var n = cels.take(idx).count { mine.matches(it.inbetweenName) } + 1
-    while ("$baseNumber${inbetweenLetters(n)}" in used) n++
-    cels[idx].inbetweenName = "$baseNumber${inbetweenLetters(n)}"
-}
-
-/** The timeline label of the frame at [index]: its own name (an inbetween such as 3a) or its [drawingNumber]. */
-fun frameLabel(layer: Layer, index: Int): String = layer.cels.getOrNull(index)?.inbetweenName?.ifBlank { null } ?: drawingNumber(layer, index).toString()
+/** The timeline label of the frame at [index]: its [drawingNumber]. */
+fun frameLabel(layer: Layer, index: Int): String = drawingNumber(layer, index).toString()

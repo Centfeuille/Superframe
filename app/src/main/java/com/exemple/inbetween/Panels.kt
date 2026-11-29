@@ -284,7 +284,6 @@ private fun EraserIcon(tint: Color) {
 @Composable
 fun ToolPanel(ed: Editor, cut: Cut, panel: Int, setPanel: (Int) -> Unit) {
     var colorOpen by remember { mutableStateOf(false) }
-    var paletteOpen by remember { mutableStateOf(false) }
     fun tap(t: Int) { if (ed.tool == t) setPanel(if (panel == 1) 0 else 1) else { ed.tool = t; setPanel(0) } }
     @Composable fun fg(t: Int) = if (ed.tool == t) MaterialTheme.colorScheme.onPrimary else LightGrey
     Column(Modifier.width(TOOL_W).fillMaxHeight().background(Color(0xFF26262C)).padding(6.dp)) {
@@ -305,8 +304,7 @@ fun ToolPanel(ed: Editor, cut: Cut, panel: Int, setPanel: (Int) -> Unit) {
                     Text("${ed.brush.size.roundToInt()}", fontSize = 12.sp)
                 }
             }
-            Tip("Color") { Box(Modifier.size(44.dp).clip(CircleShape).background(ed.color).border(2.dp, LightGrey, CircleShape).clickable { colorOpen = true }) }
-            ToolBtn(paletteOpen, "Color palettes", { paletteOpen = true }) { Icon(Icons.Filled.Palette, null, tint = if (paletteOpen) MaterialTheme.colorScheme.onPrimary else LightGrey) }
+            Tip("Color and palettes") { Box(Modifier.size(44.dp).clip(CircleShape).background(ed.color).border(2.dp, LightGrey, CircleShape).clickable { colorOpen = true }) }
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icons.Filled.SkipPrevious, size = 26.dp) { cut.playing = false; cut.time = cut.firstTick(); ed.tlPanFrame = 0; ed.tlPanRequest++ }
@@ -315,50 +313,42 @@ fun ToolPanel(ed: Editor, cut: Cut, panel: Int, setPanel: (Int) -> Unit) {
         }
     }
     if (colorOpen) ColorDialog(ed) { colorOpen = false }
-    if (paletteOpen) PaletteDialog(ed) { paletteOpen = false }
 }
 
+/** Create, fill and save color palettes (shown under the color picker). Tap a swatch to use it, hold it to remove it. The active palette also appears in the fullscreen minimal timeline. */
 @OptIn(ExperimentalFoundationApi::class)
-/** Create, fill and save color palettes. Tap a swatch to use it, hold it to remove it. The active palette also appears in the fullscreen minimal timeline. */
 @Composable
-fun PaletteDialog(ed: Editor, onDone: () -> Unit) {
+fun PaletteSection(ed: Editor, onPick: (Color) -> Unit = { ed.color = it }) {
     var renaming by remember { mutableStateOf(false) }
     var nameDraft by remember { mutableStateOf("") }
     val pal = ed.palettes.getOrNull(ed.paletteIdx)
-    AlertDialog(
-        onDismissRequest = onDone,
-        confirmButton = { TextButton(onDone) { Text("Done") } },
-        title = { Text("Palettes") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ed.palettes.forEachIndexed { i, p -> FilterChip(i == ed.paletteIdx, { ed.paletteIdx = i; ed.persistPalettes() }, { Text(p.name, maxLines = 1) }) }
-                    IconBtn(Icons.Filled.Add, size = 36.dp, tip = "New palette") { ed.newPalette(); nameDraft = ed.palettes.last().name; renaming = true }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ed.palettes.forEachIndexed { i, p -> FilterChip(i == ed.paletteIdx, { ed.paletteIdx = i; ed.persistPalettes() }, { Text(p.name, maxLines = 1) }) }
+            IconBtn(Icons.Filled.Add, size = 36.dp, tip = "New palette") { ed.newPalette(); nameDraft = ed.palettes.last().name; renaming = true }
+        }
+        if (pal == null) Text("No palette yet. Tap + to create one.", fontSize = 13.sp, color = Color.Gray)
+        else {
+            if (renaming) Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(nameDraft, { nameDraft = it }, Modifier.weight(1f), singleLine = true, label = { Text("Name") })
+                IconBtn(Icons.Filled.Check, size = 40.dp) { ed.renamePalette(pal, nameDraft); renaming = false }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pal.name, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1)
+                IconBtn(Icons.Filled.Edit, size = 36.dp, tip = "Rename palette") { nameDraft = pal.name; renaming = true }
+                IconBtn(Icons.Filled.Delete, size = 36.dp, tip = "Delete palette") { ed.deletePalette(pal) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                pal.colors.forEach { c ->
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(c).border(if (c == ed.color) 3.dp else 1.dp, if (c == ed.color) Color.White else Color.Gray, CircleShape)
+                        .combinedClickable(onClick = { onPick(c) }, onLongClick = { ed.removePaletteColor(pal, c) }))
                 }
-                if (pal == null) Text("No palette yet. Tap + to create one.", fontSize = 13.sp, color = Color.Gray)
-                else {
-                    if (renaming) Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(nameDraft, { nameDraft = it }, Modifier.weight(1f), singleLine = true, label = { Text("Name") })
-                        IconBtn(Icons.Filled.Check, size = 40.dp) { ed.renamePalette(pal, nameDraft); renaming = false }
-                    } else Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pal.name, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1)
-                        IconBtn(Icons.Filled.Edit, size = 36.dp, tip = "Rename palette") { nameDraft = pal.name; renaming = true }
-                        IconBtn(Icons.Filled.Delete, size = 36.dp, tip = "Delete palette") { ed.deletePalette(pal) }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        pal.colors.forEach { c ->
-                            Box(Modifier.size(36.dp).clip(CircleShape).background(c).border(if (c == ed.color) 3.dp else 1.dp, if (c == ed.color) Color.White else Color.Gray, CircleShape)
-                                .combinedClickable(onClick = { ed.color = c }, onLongClick = { ed.removePaletteColor(pal, c) }))
-                        }
-                        Box(Modifier.size(36.dp).clip(CircleShape).border(1.dp, Color.Gray, CircleShape).clickable { ed.addPaletteColor(pal, ed.color) }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = ed.color)
-                        }
-                    }
-                    Text("Tap + to add the current color. Hold a swatch to remove it.", fontSize = 11.sp, color = Color.Gray)
+                Box(Modifier.size(36.dp).clip(CircleShape).border(1.dp, Color.Gray, CircleShape).clickable { ed.addPaletteColor(pal, ed.color) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = ed.color)
                 }
             }
+            Text("Tap + to add the current color. Hold a swatch to remove it.", fontSize = 11.sp, color = Color.Gray)
         }
-    )
+    }
 }
 
 @Composable
@@ -980,13 +970,19 @@ fun ColorDialog(ed: Editor, onDone: () -> Unit) {
     var v by remember { mutableFloatStateOf(init[2]) }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Color") },
+        title = { Text("Color and palettes") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(8.dp)).background(ed.color))
                 ColorWheel(h, s, v) { nh, ns, nv ->
                     h = nh; s = ns; v = nv
                     ed.color = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))); if (ed.tool == 1) ed.tool = 0
+                }
+                // the palettes sit under the picker; a tapped swatch also moves the picker to its color
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
+                PaletteSection(ed) { c ->
+                    ed.color = c; if (ed.tool == 1) ed.tool = 0
+                    val hsv = FloatArray(3); android.graphics.Color.colorToHSV(c.toArgb(), hsv); h = hsv[0]; s = hsv[1]; v = hsv[2]
                 }
             }
         },
@@ -1115,7 +1111,7 @@ fun BoxScope.ViewPopups(ed: Editor, cut: Cut) {
     val ctx = LocalContext.current
     if (ed.viewOpt != 0) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { ed.viewOpt = 0 } })
     if (ed.viewOpt != 0) Column(
-        Modifier.align(if (AppSettings.leftHanded) Alignment.TopStart else Alignment.TopEnd).padding(top = 56.dp).toolSidePadding(TOOL_W + 8.dp).width(250.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2E2E36)).padding(12.dp),
+        Modifier.align(if (AppSettings.leftHanded) Alignment.TopStart else Alignment.TopEnd).padding(top = (56f + ed.miniTlH).dp).toolSidePadding(TOOL_W + 8.dp).width(250.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2E2E36)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (ed.viewOpt == 1) {
@@ -1149,7 +1145,7 @@ fun BoxScope.ViewPopups(ed: Editor, cut: Cut) {
 @Composable
 fun BoxScope.CameraOverlays(ed: Editor, cut: Cut) {
     val cam = cut.layer?.takeIf { it.kind == 2 }?.cam ?: return
-    Column(Modifier.align(if (AppSettings.leftHanded) Alignment.TopEnd else Alignment.TopStart).padding(top = 56.dp, start = if (AppSettings.leftHanded) 0.dp else 8.dp, end = if (AppSettings.leftHanded) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.align(if (AppSettings.leftHanded) Alignment.TopEnd else Alignment.TopStart).padding(top = (56f + ed.miniTlH).dp, start = if (AppSettings.leftHanded) 0.dp else 8.dp, end = if (AppSettings.leftHanded) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (ed.camPanel) {
             var open by remember { mutableStateOf(true) }
             Column(Modifier.width(300.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE2E2E36)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1616,15 +1612,10 @@ private fun TimelineToolbarContent(
         TextButton(onClick = { cut.record { ed.selCels.forEach { it.persistent = !allPersistent } } }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
             Text(if (allPersistent) "Reset persistence" else "Persist on canvas", fontSize = 11.sp)
         }
-        TextButton(onClick = {
-            val selected = ed.selCels.toSet()
-            cut.record {
-            cut.layers.filter { !it.isGroup && it.kind == 0 }.forEach { layer ->
-                val indices = layer.cels.indices.filter { layer.cels[it] in selected }
-                for (idx in indices) nameAsInbetween(layer, idx) { it in selected }
-            }
-            }
-        }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("Set inbetweens", fontSize = 11.sp) }
+        val allKey = ed.selCels.all { it.key }
+        TextButton(onClick = { cut.record { ed.selCels.forEach { it.key = !allKey } } }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
+            Text(if (allKey) "Unset keyframes" else "Set selected frames as keyframes", fontSize = 11.sp, color = if (allKey) Color(0xFFB388FF) else Color.Unspecified)
+        }
     }
     // The chronometer is on the timeline bar, including when only the playhead's current cel is active.
     var showDurationPad by remember { mutableStateOf(false) }
@@ -1693,23 +1684,49 @@ private fun TimelineToolbarContent(
             Modifier.width(if (mode == 1) 84.dp else 120.dp),
             onValueChangeFinished = onOpacityFinished
         )
-        Text("${(selectedLayer.opacity * 100).roundToInt()}%", fontSize = 11.sp)
+        var opacityPad by remember { mutableStateOf(false) }
+        Text("${(selectedLayer.opacity * 100).roundToInt()}%", Modifier.clip(RoundedCornerShape(6.dp)).clickable { opacityPad = true }.padding(horizontal = 4.dp, vertical = 6.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        if (opacityPad) NumberPadDialog("Layer opacity (%)", (selectedLayer.opacity * 100).roundToInt().toString(), decimals = false, min = 0.0, max = 100.0,
+            onResult = { n -> onOpacityChange(selectedLayer, (n / 100.0).toFloat().coerceIn(0f, 1f)); onOpacityFinished() }, onDismiss = { opacityPad = false })
     }
     if (mode == 1) {
         // Simplified brush resize (same value as the toolbar's size button); square-root scale so small sizes stay easy to hit.
         Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
-        Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFFBDBDC8)))
-        Slider(
-            sqrt(((ed.brush.size - 1f) / 299f).coerceIn(0f, 1f)),
-            { v -> ed.update(ed.erase) { it.copy(size = (1f + 299f * v * v).roundToInt().toFloat()) } },
-            Modifier.width(84.dp)
-        )
-        Text("${ed.brush.size.roundToInt()}", fontSize = 11.sp)
+        if (ed.tool == 6) {
+            // Reshape tool: the same compact size control, plus strength (same values as the Reshape options)
+            Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFFBDBDC8)))
+            Slider(
+                sqrt(((ed.vecBrushRadius - 4f) / 246f).coerceIn(0f, 1f)),
+                { v -> ed.vecBrushRadius = (4f + 246f * v * v).roundToInt().toFloat() },
+                Modifier.width(84.dp)
+            )
+            var rsSizePad by remember { mutableStateOf(false) }
+            Text("${ed.vecBrushRadius.roundToInt()}", Modifier.clip(RoundedCornerShape(6.dp)).clickable { rsSizePad = true }.padding(horizontal = 4.dp, vertical = 6.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            if (rsSizePad) NumberPadDialog("Reshape size (radius, px)", ed.vecBrushRadius.roundToInt().toString(), decimals = false, min = 4.0, max = 250.0,
+                onResult = { n -> ed.vecBrushRadius = n.roundToInt().coerceIn(4, 250).toFloat() }, onDismiss = { rsSizePad = false })
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
+            Text("Str", fontSize = 11.sp, color = Color.Gray)
+            Slider(ed.vecBrushStrength, { v -> ed.vecBrushStrength = v.coerceIn(0.02f, 1f) }, Modifier.width(84.dp))
+            var rsStrPad by remember { mutableStateOf(false) }
+            Text("${(ed.vecBrushStrength * 100f).roundToInt()}%", Modifier.clip(RoundedCornerShape(6.dp)).clickable { rsStrPad = true }.padding(horizontal = 4.dp, vertical = 6.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            if (rsStrPad) NumberPadDialog("Reshape strength (%)", (ed.vecBrushStrength * 100f).roundToInt().toString(), decimals = false, min = 2.0, max = 100.0,
+                onResult = { n -> ed.vecBrushStrength = (n / 100.0).toFloat().coerceIn(0.02f, 1f) }, onDismiss = { rsStrPad = false })
+        } else {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFFBDBDC8)))
+            Slider(
+                sqrt(((ed.brush.size - 1f) / 299f).coerceIn(0f, 1f)),
+                { v -> ed.update(ed.erase) { it.copy(size = (1f + 299f * v * v).roundToInt().toFloat()) } },
+                Modifier.width(84.dp)
+            )
+            var sizePad by remember { mutableStateOf(false) }
+            Text("${ed.brush.size.roundToInt()}", Modifier.clip(RoundedCornerShape(6.dp)).clickable { sizePad = true }.padding(horizontal = 4.dp, vertical = 6.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            if (sizePad) NumpadDialog("Brush size", ed.brush.size.roundToInt(), { n -> ed.update(ed.erase) { it.copy(size = n.coerceIn(1, 300).toFloat()) } }, { sizePad = false })
+        }
         Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
-        var palOpen by remember { mutableStateOf(false) }
-        IconBtn(Icons.Filled.Palette, size = 30.dp, tip = "Color palettes") { palOpen = true }
+        var colorOpen by remember { mutableStateOf(false) }
+        Tip("Color and palettes") { Box(Modifier.padding(horizontal = 3.dp).size(26.dp).clip(CircleShape).background(ed.color).border(2.dp, Color(0xFFBDBDC8), CircleShape).clickable { colorOpen = true }) }
         TextButton(onClick = { ed.tool = 5 }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("◉", fontSize = 18.sp, color = if (ed.tool == 5) MaterialTheme.colorScheme.primary else Color.White) }
-        if (palOpen) PaletteDialog(ed) { palOpen = false }
+        if (colorOpen) ColorDialog(ed) { colorOpen = false }
     }
 }
 
@@ -2165,7 +2182,7 @@ fun Timeline(ed: Editor, cut: Cut, modifier: Modifier = Modifier, mode: Int = 0)
                 TimelineTrackRows(ed, cut, its, cell, rowH, hs, vs, cellPxUi, rowPxUi, ui, onPickGrid, onKeyBulk)
             }
         }
-        if (mode == 0) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (mode == 0 || mode == 2) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icons.Filled.LastPage, on = ed.rippleRetime, size = 30.dp,
                 tip = if (ed.rippleRetime) "Retiming keeps the layer length (frames next to it give way) · tap to push instead" else "Retiming pushes the next frames and extends the layer · tap to keep the layer length") { ed.rippleRetime = !ed.rippleRetime }
             IconBtn(Icons.Filled.SettingsEthernet, size = 30.dp, tip = "Zoom and pan the timeline to the playback brackets") { ed.tlFitRequest++ }
@@ -2636,6 +2653,9 @@ private fun TimelineCelCell(
                 val now = nowAt()
                 drawRect(when {
                     cel.persistent -> Color(0xFFB63B42)
+                    cel.key && now && layer.id == cut.layerId -> Color(0xFFB388FF)
+                    cel.key && now -> Color(0xFF9575CD)
+                    cel.key -> Color(0xFF7E57C2)
                     isClone && now && layer.id == cut.layerId -> Color(0xFFC8F2C2)
                     isClone && now -> Color(0xFFA8DCA2)
                     isClone -> Color(0xFF8FCB8A)

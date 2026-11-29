@@ -37,12 +37,14 @@ private fun kb(code: Int, ctrl: Boolean = false, shift: Boolean = false) = KeyBi
  */
 enum class KeyAction(val id: String, val group: String, val label: String, val defaults: List<KeyBind>, val repeats: Boolean = false) {
     PLAY("play", "Playback and frames", "Play / pause", listOf(kb(KeyEvent.KEYCODE_SPACE))),
-    PREV_FRAME("prevFrame", "Playback and frames", "Previous frame", listOf(kb(KeyEvent.KEYCODE_DPAD_LEFT)), true),
-    NEXT_FRAME("nextFrame", "Playback and frames", "Next frame", listOf(kb(KeyEvent.KEYCODE_DPAD_RIGHT)), true),
+    PREV_FRAME("prevFrame", "Playback and frames", "Previous frame (one step back)", listOf(kb(KeyEvent.KEYCODE_DPAD_LEFT)), true),
+    NEXT_FRAME("nextFrame", "Playback and frames", "Next frame (one step forward)", listOf(kb(KeyEvent.KEYCODE_DPAD_RIGHT)), true),
     BACK_SECOND("backSecond", "Playback and frames", "Back one second", listOf(kb(KeyEvent.KEYCODE_DPAD_LEFT, shift = true)), true),
     FWD_SECOND("fwdSecond", "Playback and frames", "Forward one second", listOf(kb(KeyEvent.KEYCODE_DPAD_RIGHT, shift = true)), true),
-    PREV_KEYFRAME("prevKeyframe", "Playback and frames", "Previous keyframe", listOf(kb(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true)), true),
-    NEXT_KEYFRAME("nextKeyframe", "Playback and frames", "Next keyframe", listOf(kb(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true)), true),
+    PREV_KEYFRAME("prevKeyframe", "Playback and frames", "Previous drawing", listOf(kb(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true)), true),
+    NEXT_KEYFRAME("nextKeyframe", "Playback and frames", "Next drawing", listOf(kb(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true)), true),
+    PREV_MARKED_KEY("prevMarkedKeyframe", "Playback and frames", "Previous keyframe (purple frame)", listOf(kb(KeyEvent.KEYCODE_PAGE_UP), kb(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true, shift = true)), true),
+    NEXT_MARKED_KEY("nextMarkedKeyframe", "Playback and frames", "Next keyframe (purple frame)", listOf(kb(KeyEvent.KEYCODE_PAGE_DOWN), kb(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true, shift = true)), true),
     FIRST_FRAME("firstFrame", "Playback and frames", "First frame of the playback window", listOf(kb(KeyEvent.KEYCODE_MOVE_HOME))),
     LAST_FRAME("lastFrame", "Playback and frames", "Last frame of the playback window", listOf(kb(KeyEvent.KEYCODE_MOVE_END))),
     NEW_FRAME("newFrame", "Playback and frames", "New frame", listOf(kb(KeyEvent.KEYCODE_N), kb(KeyEvent.KEYCODE_INSERT))),
@@ -60,11 +62,12 @@ enum class KeyAction(val id: String, val group: String, val label: String, val d
     ADD_KEY("addKey", "Layers and keys", "Add key at the playhead (Camera / Transformation)", listOf(kb(KeyEvent.KEYCODE_K))),
     TIMELINE("timeline", "Layers and keys", "Show / hide the timeline", listOf(kb(KeyEvent.KEYCODE_TAB))),
 
-    BRUSH("brush", "Tools", "Brush", listOf(kb(KeyEvent.KEYCODE_B))),
-    ERASER("eraser", "Tools", "Eraser", listOf(kb(KeyEvent.KEYCODE_E))),
-    SELECTION("selection", "Tools", "Selection", listOf(kb(KeyEvent.KEYCODE_S))),
-    FILL("fill", "Tools", "Fill", listOf(kb(KeyEvent.KEYCODE_G))),
-    LINE("line", "Tools", "Line / shapes", listOf(kb(KeyEvent.KEYCODE_L))),
+    BRUSH("brush", "Tools", "Brush (press again: next brush)", listOf(kb(KeyEvent.KEYCODE_B))),
+    ERASER("eraser", "Tools", "Eraser (press again: next eraser)", listOf(kb(KeyEvent.KEYCODE_E))),
+    SELECTION("selection", "Tools", "Selection (press again: rectangle, lasso, point, wand)", listOf(kb(KeyEvent.KEYCODE_S))),
+    FILL("fill", "Tools", "Fill (press again: gap closing on / off)", listOf(kb(KeyEvent.KEYCODE_G))),
+    LINE("line", "Tools", "Line / shapes (press again: next shape)", listOf(kb(KeyEvent.KEYCODE_L))),
+    RESHAPE("reshape", "Tools", "Reshape (press again: shift, smoothen, distort)", listOf(kb(KeyEvent.KEYCODE_R))),
     SIZE_DOWN("sizeDown", "Tools", "Smaller brush or eraser", listOf(kb(KeyEvent.KEYCODE_LEFT_BRACKET)), true),
     SIZE_UP("sizeUp", "Tools", "Bigger brush or eraser", listOf(kb(KeyEvent.KEYCODE_RIGHT_BRACKET)), true),
     TRANSFORM("transform", "Tools", "Transform the selection", listOf(kb(KeyEvent.KEYCODE_T))),
@@ -274,6 +277,39 @@ fun flipKeyframe(cut: Cut, dir: Int) {
 }
 
 /**
+ * A tool shortcut: selects the tool; pressed again while the tool is already selected it flips to the tool's next sub-tool (brush / eraser preset, selection mode,
+ * fill gap closing, line shape, reshape mode) and shows its name at the top centre of the canvas ([Editor.showHint]).
+ */
+private fun pickTool(ed: Editor, t: Int) {
+    if (ed.tool != t) { ed.tool = t; return }
+    when (t) {
+        0 -> { ed.brushIdx = (ed.brushIdx + 1) % ed.brushes.size; ed.showHint(ed.brushes[ed.brushIdx].name) }
+        1 -> { ed.eraserIdx = (ed.eraserIdx + 1) % ed.erasers.size; ed.showHint(ed.erasers[ed.eraserIdx].name) }
+        2 -> {
+            val n = ((if (ed.selWand) 3 else ed.selMode.coerceIn(0, 2)) + 1) % 4
+            ed.selWand = n == 3
+            if (n < 3) ed.selMode = n
+            ed.showHint(arrayOf("Rectangle selection", "Lasso selection", "Point selection", "Magic wand")[n])
+        }
+        3 -> { ed.fillAuto = !ed.fillAuto; ed.showHint(if (ed.fillAuto) "Fill: closes gaps by itself" else "Fill: exact outline") }
+        4 -> { ed.lineShape = (ed.lineShape + 1) % 5; ed.showHint(arrayOf("Line", "Rectangle", "Circle", "Ellipse", "Bezier curve")[ed.lineShape]) }
+        6 -> { ed.reshapeMode = (ed.reshapeMode + 1) % 3; ed.showHint(arrayOf("Reshape: Shift", "Reshape: Smoothen", "Reshape: Distort")[ed.reshapeMode]) }
+    }
+}
+
+/** Jumps to the previous (dir < 0) or next (dir > 0) frame of the selected drawing layer that was set as a keyframe (purple on the timeline); stays put when there is none. */
+fun flipMarkedKeyframe(cut: Cut, dir: Int) {
+    val l = cut.layer ?: return
+    if (l.kind != 0) return
+    var at = 0
+    val times = ArrayList<Int>()
+    for (c in l.cels) { if (c.key) times.add(at); at += c.dur }
+    val t = cut.time
+    val target = if (dir > 0) times.firstOrNull { it > t } else times.lastOrNull { it < t }
+    if (target != null) { cut.playing = false; cut.time = target.coerceIn(0, max(0, cut.total() - 1)) }
+}
+
+/**
  * Hardware keyboard shortcuts for the editor. Returns true when the key was a shortcut (and was used).
  * The key -> action map comes from [KeyBindings] (rebindable in Settings). Only key-down events count; one-shot actions ignore
  * auto-repeat, stepping actions ([KeyAction.repeats]) repeat.
@@ -294,6 +330,8 @@ fun handleKey(ed: Editor, cut: Cut, e: KeyEvent, act: KeyActions): Boolean {
         KeyAction.FWD_SECOND -> stepTime(cut, cut.fps)
         KeyAction.PREV_KEYFRAME -> flipKeyframe(cut, -1)
         KeyAction.NEXT_KEYFRAME -> flipKeyframe(cut, 1)
+        KeyAction.PREV_MARKED_KEY -> flipMarkedKeyframe(cut, -1)
+        KeyAction.NEXT_MARKED_KEY -> flipMarkedKeyframe(cut, 1)
         KeyAction.FIRST_FRAME -> { cut.playing = false; cut.time = cut.firstTick(); ed.tlPanFrame = 0; ed.tlPanRequest++ }
         KeyAction.LAST_FRAME -> { cut.playing = false; cut.time = cut.lastTick() }
         KeyAction.NEW_FRAME -> { cut.playing = false; cut.addFrame() }
@@ -312,11 +350,12 @@ fun handleKey(ed: Editor, cut: Cut, e: KeyEvent, act: KeyActions): Boolean {
         KeyAction.NEW_LAYER -> cut.addLayer()
         KeyAction.ADD_KEY -> addKeyAtPlayhead(ed, cut)
         KeyAction.TIMELINE -> if (!ed.fullscreen) ed.timelineOpen = !ed.timelineOpen
-        KeyAction.BRUSH -> ed.tool = 0
-        KeyAction.ERASER -> ed.tool = 1
-        KeyAction.SELECTION -> ed.tool = 2
-        KeyAction.FILL -> ed.tool = 3
-        KeyAction.LINE -> ed.tool = 4
+        KeyAction.BRUSH -> pickTool(ed, 0)
+        KeyAction.ERASER -> pickTool(ed, 1)
+        KeyAction.SELECTION -> pickTool(ed, 2)
+        KeyAction.FILL -> pickTool(ed, 3)
+        KeyAction.LINE -> pickTool(ed, 4)
+        KeyAction.RESHAPE -> pickTool(ed, 6)
         KeyAction.SIZE_DOWN, KeyAction.SIZE_UP -> {
             val b = ed.brush.size
             val ns = if (action == KeyAction.SIZE_DOWN) minOf(b * 0.85f, b - 1f) else max(b * 1.15f, b + 1f)

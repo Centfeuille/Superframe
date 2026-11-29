@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LinearScale
 import android.widget.Toast
 import androidx.core.view.ViewCompat
@@ -502,7 +504,6 @@ fun EditorScreen(ed: Editor, cut: Cut) {
                         // Fullscreen: minimal timeline. Right to left: [fullscreen] | current layer | single-layer timeline | the timeline's buttons, compact.
                         MiniLayerButton(ed, cut)
                         Timeline(ed, cut, Modifier.weight(1f), mode = 1)
-                        IconBtn(if (ed.miniTl) Icons.Filled.KeyboardArrowUp else Icons.Filled.LinearScale, on = ed.miniTl, size = 36.dp, tip = "Timeline of the current layer") { ed.miniTl = !ed.miniTl }
                         Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(Color(0x55FFFFFF)))
                     }
                     IconBtn(if (ed.fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, on = ed.fullscreen) { ed.fullscreen = !ed.fullscreen }
@@ -549,7 +550,7 @@ fun EditorScreen(ed: Editor, cut: Cut) {
             val refLayer = cut.layer!!
             val refInks = cut.referenceInks(refLayer)
             val picked = ed.refSel?.takeIf { p -> refInks.any { it === p } }
-            if (refInks.isNotEmpty()) Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp).zIndex(5f), verticalAlignment = Alignment.CenterVertically) {
+            if (refInks.isNotEmpty()) Row(Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp).zIndex(5f), verticalAlignment = Alignment.CenterVertically) {
                 // Flip acts on the picked image, or on all images (around their common centre) when none is picked.
                 TextButton({ cut.flipReferences(refLayer, picked?.let { listOf(it) } ?: refInks, true) }) { Text("Flip H") }
                 TextButton({ cut.flipReferences(refLayer, picked?.let { listOf(it) } ?: refInks, false) }) { Text("Flip V") }
@@ -567,7 +568,7 @@ fun EditorScreen(ed: Editor, cut: Cut) {
             val refLayer = cut.layer!!
             val refCel = refLayer.adjacentCel(cut.time, ed.outOfPegSide)
             val pose = ed.referencePose(refCel)
-            Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp).zIndex(5f), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp).zIndex(5f), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ ed.setReferencePose(refCel, pose.copy(flipX = !pose.flipX)) }) { Text("Flip H") }
                 TextButton({ ed.setReferencePose(refCel, pose.copy(flipY = !pose.flipY)) }) { Text("Flip V") }
                 IconBtn(if (ed.xfLock) Icons.Filled.Lock else Icons.Filled.LockOpen, ed.xfLock, tip = "Lock aspect ratio") { ed.xfLock = !ed.xfLock }
@@ -581,15 +582,25 @@ fun EditorScreen(ed: Editor, cut: Cut) {
             Spacer(Modifier.width(8.dp))
             Text("Preparing drawing…", fontSize = 12.sp)
         }
+        ToolHint(ed)
+        // The current-layer timeline hangs under the top bar; its lip (tap to open / close) sits at the bottom centre of the bar, or of the open timeline. The widgets at the top of the canvas clear both (ed.miniTlH).
+        val miniOpenH = if (ed.fullscreen && ed.miniTl) 28 + 44 * miniRowCount(cut) + 34 else 0 // ruler + rows + the ripple / zoom row
+        val lipH = 18
+        SideEffect { ed.miniTlH = if (ed.fullscreen) (miniOpenH + lipH).toFloat() else 0f }
         if (ed.fullscreen && ed.miniTl) Box(Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 8.dp, end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).zIndex(2f)) {
-            Timeline(ed, cut, Modifier.fillMaxWidth().height((28 + 44 * miniRowCount(cut)).dp), mode = 2)
+            Timeline(ed, cut, Modifier.fillMaxWidth().height(miniOpenH.dp), mode = 2)
         }
+        if (ed.fullscreen) Box(
+            Modifier.align(Alignment.TopCenter).padding(top = (48 + miniOpenH).dp).zIndex(3f).size(72.dp, lipH.dp)
+                .clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(Color(0xFF2E2E36)).clickable { ed.miniTl = !ed.miniTl },
+            contentAlignment = Alignment.Center
+        ) { Icon(if (ed.miniTl) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, "Timeline of the current layer", Modifier.size(18.dp), tint = Color(0xFFBDBDC8)) }
         // Keep the dismiss surface below the fullscreen radial menu and options panel so their controls remain tappable.
         if (panel != 0) Box(Modifier.fillMaxSize().toolSidePadding(if (ed.fullscreen) 0.dp else TOOL_W).pointerInput(Unit) { detectTapGestures { panel = 0 } })
         TransformBars(ed, cut)
         CameraOverlays(ed, cut)
         // Keep the settings panel away from the right/bottom Cut resize handles.
-        ed.cutDraft?.let { dr -> CutSettingsPanel(ed, cut, dr, Modifier.align(if (AppSettings.leftHanded) Alignment.TopEnd else Alignment.TopStart).padding(start = if (AppSettings.leftHanded) 0.dp else 8.dp, end = if (AppSettings.leftHanded) 8.dp else 0.dp, top = 56.dp).heightIn(max = 460.dp)) }
+        ed.cutDraft?.let { dr -> CutSettingsPanel(ed, cut, dr, Modifier.align(if (AppSettings.leftHanded) Alignment.TopEnd else Alignment.TopStart).padding(start = if (AppSettings.leftHanded) 0.dp else 8.dp, end = if (AppSettings.leftHanded) 8.dp else 0.dp, top = (56f + ed.miniTlH).dp).heightIn(max = 460.dp)) }
         ViewPopups(ed, cut)
         AnimatedVisibility(
             panel != 0,
@@ -675,7 +686,7 @@ private fun BoxScope.TransformBars(ed: Editor, cut: Cut) {
     if (camSel != null) {
         val t = cut.time
         val off = abs(camSel.x(t, cut.w) - cut.w / 2f) > 0.5f || abs(camSel.y(t, cut.h) - cut.h / 2f) > 0.5f || abs(camSel.sc(t) - 1f) > 0.001f || abs(camSel.rot(t)) > 0.05f || camSel.stretchedFrom != null
-        Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
+        Row(Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
             IconBtn(if (ed.xfLock) Icons.Filled.Lock else Icons.Filled.LockOpen, ed.xfLock, tip = "Lock aspect ratio of the transform handles") { ed.xfLock = !ed.xfLock }
             MagnetBtn(ed)
             if (off) IconBtn(Icons.Filled.Refresh, tip = "Reset the camera at the playhead") {
@@ -687,7 +698,7 @@ private fun BoxScope.TransformBars(ed: Editor, cut: Cut) {
     val vidSel = cut.layer?.takeIf { it.kind == 7 && it.visible && !it.locked }
     if (vidSel != null) {
         val off = abs(vidSel.mediaX) > 0.5f || abs(vidSel.mediaY) > 0.5f || abs(vidSel.mediaScale - 1f) > 0.001f || abs(vidSel.mediaRotation) > 0.05f
-        Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
+        Row(Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
             MagnetBtn(ed)
             if (off) IconBtn(Icons.Filled.Refresh, tip = "Reset the video position, scale and rotation") {
                 cut.record { vidSel.mediaX = 0f; vidSel.mediaY = 0f; vidSel.mediaScale = 1f; vidSel.mediaRotation = 0f }
@@ -697,7 +708,7 @@ private fun BoxScope.TransformBars(ed: Editor, cut: Cut) {
     val folSel = cut.layers.firstOrNull { it.isGroup && it.id == cut.layerId && it.transformFolder }
     if (folSel != null) {
         val tr = folSel.transformAt(cut.time)
-        Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
+        Row(Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
             MagnetBtn(ed)
             if (abs(tr.x) > 0.5f || abs(tr.y) > 0.5f || abs(tr.scale - 1f) > 0.001f || abs(tr.rotation) > 0.05f) IconBtn(Icons.Filled.Refresh, tip = "Reset the transformation at the playhead") { cut.record { folSel.setTransformAt(cut.time, 0f, 0f, 1f, 0f, ed.interp, ed.ease) } }
         }
@@ -867,4 +878,23 @@ private fun cutFromImageSequence(ctx: android.content.Context, uris: List<androi
     cut.layerId = cut.layers.first { !it.isGroup && it.kind == 0 }.id
     cut.relabelLayers(); cut.invalidateStructureCaches(); cut.resetWindow()
     return cut
+}
+
+/** The indicator at the top centre of the canvas: the name of the sub-tool a tool shortcut just flipped to. It shows at once and fades out (restarts on every flip). */
+@Composable
+private fun BoxScope.ToolHint(ed: Editor) {
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(ed.hintStamp) {
+        if (ed.hintStamp == 0) return@LaunchedEffect
+        alpha.snapTo(1f)
+        delay(900)
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(500))
+    }
+    if (alpha.value > 0.01f) Text(
+        ed.hintText,
+        Modifier.align(Alignment.TopCenter).padding(top = (60f + ed.miniTlH).dp).zIndex(9f)
+            .graphicsLayer { this.alpha = alpha.value }
+            .clip(RoundedCornerShape(14.dp)).background(Color(0xE6202124)).padding(horizontal = 18.dp, vertical = 9.dp),
+        fontSize = 17.sp, color = Color.White
+    )
 }

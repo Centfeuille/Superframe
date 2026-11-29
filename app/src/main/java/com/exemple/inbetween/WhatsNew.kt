@@ -38,6 +38,19 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            112, "2026-11-29", "Keyframes, color + palettes, tool shortcuts, minimal timeline",
+            listOf(
+                "The ghost line shows all its anchor points again, with big, outlined numbers (also in the upper left window).",
+                "Anchor colors now run evenly from blue through cyan, green, yellow and orange to red across the anchors of a line, so they no longer bunch up between red and yellow.",
+                "The in-between frame naming (3a, 3b ...) and the Set inbetweens button are gone. New: Set selected frames as keyframes (timeline bar). Keyframes are purple on the timeline. Shortcuts Page Up / Page Down (or Ctrl+Shift+Left / Right) jump between them. The old Ctrl+Left / Right are now called Previous / Next drawing, and the frame steps are named Previous / Next frame (one step).",
+                "Color and Color palettes are one button: the palettes sit under the color picker (also from the minimal timeline).",
+                "The minimal timeline's size slider also works for the Reshape tool, with a strength slider. The opacity and size numbers open the keypad when tapped.",
+                "Press a tool's shortcut again to flip between its sub-tools (brush or eraser preset, selection mode, fill gap closing, line shape, reshape mode); its name shows at the top centre and fades out. Reshape now has a shortcut: R.",
+                "The current-layer timeline button is a lip at the bottom centre of the minimal timeline; the ripple and zoom-to-brackets buttons are on that timeline. The widgets at the top of the canvas and the ghost line window move down while it is open.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             111, "2026-11-28", "Ghost anchors balance, Reshape on the preview, move / add / delete anchor",
             listOf(
                 "Tracing a ghost line: each ghost anchor still goes by its relative position along your line, but a curve apex close to that spot now pulls it halfway, so anchors sit nearer the bends they belong to. Where there is no apex nearby the relative position is used.",

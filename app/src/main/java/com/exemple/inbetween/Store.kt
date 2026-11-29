@@ -261,7 +261,7 @@ object Store {
             o.writeInt(l.cels.size)
             for ((celIndex, cel) in l.cels.withIndex()) {
                 o.writeInt(cel.dur)
-                o.writeBoolean(cel.persistent); o.writeUTF(cel.inbetweenName)
+                o.writeBoolean(cel.persistent); o.writeUTF(if (cel.key) "k" else "") // the old label slot now holds the keyframe flag
                 if (l.vector) { // V24: the interpolation settings of this keyframe
                     val cfg = cel.vecCfg
                     o.writeBoolean(cfg != null)
@@ -388,7 +388,7 @@ object Store {
                 repeat(i.readInt()) {
                     val dur = i.readInt().coerceAtLeast(1)
                     val persistent = if (v >= 15) i.readBoolean() else false
-                    val inbetweenName = if (v >= 15) i.readUTF() else ""
+                    val isKeyFrame = if (v >= 15) i.readUTF() == "k" else false // (labels of older files, like 3a, are dropped)
                     var vcfg: InterpolationConfig? = null
                     if (isVector && i.readBoolean()) { // V24: this keyframe's interpolation settings
                         val mode = InterpolationMode.values().getOrElse(i.readUnsignedByte()) { InterpolationMode.SAME_STROKE }
@@ -399,9 +399,9 @@ object Store {
                     }
                     val link = if (v >= 12) i.readInt() else -1
                     val source = if (link >= 0) l.cels.getOrNull(link) else null
-                    if (source != null) l.cels.add(source.cloneLinked().also { it.dur = dur; it.persistent = persistent; it.inbetweenName = inbetweenName; it.vecCfg = vcfg })
+                    if (source != null) l.cels.add(source.cloneLinked().also { it.dur = dur; it.persistent = persistent; it.key = isKeyFrame; it.vecCfg = vcfg })
                     else {
-                        val cel = Cel(dur).also { it.persistent = persistent; it.inbetweenName = inbetweenName; it.vecCfg = vcfg }
+                        val cel = Cel(dur).also { it.persistent = persistent; it.key = isKeyFrame; it.vecCfg = vcfg }
                         if (link < 0) repeat(i.readInt()) { cel.strokes.add(readInk(i, v)) }
                         l.cels.add(cel)
                     }
