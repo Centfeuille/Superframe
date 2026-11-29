@@ -52,28 +52,48 @@ private object Tips {
     }
 }
 
-// ---------- brush textures: seamless 128 px tiles anchored to the document (paper tooth stays put under the pen) ----------
+// ---------- brush textures: seamless ALPHA_8 tiles anchored to the document (paper tooth stays put under the pen) ----------
 val TEXTURE_NAMES = listOf("None", "Paper", "Canvas", "Stipple", "Hatch", "Graphite", "Dry Brush", "Charcoal", "Washi", "Halftone", "Watercolor", "Crosshatch", "Woodcut", "Impasto", "Sponge", "Spray")
 object Textures {
-    private const val N = 128
-    private fun lattice(i: Int, j: Int, period: Int): Float = hash((Math.floorMod(i, period)).toFloat() * 1.7f + 3f, (Math.floorMod(j, period)).toFloat() * 2.3f + 5f)
-    private fun noise(x: Float, y: Float, cell: Int): Float {
-        val period = N / cell
+    private const val LEGACY_N = 128
+    private const val PAINTERLY_N = 256
+    private fun lattice(i: Int, j: Int, period: Int): Float = hash(Math.floorMod(i, period).toFloat() * 1.7f + 3f, Math.floorMod(j, period).toFloat() * 2.3f + 5f)
+    private fun noise(x: Float, y: Float, cell: Int, tileSize: Int): Float {
+        val period = tileSize / cell
         val gx = x / cell; val gy = y / cell
         val i = floor(gx).toInt(); val j = floor(gy).toInt()
         val fx = smooth(gx - i); val fy = smooth(gy - j)
         val a = lattice(i, j, period); val b = lattice(i + 1, j, period); val c = lattice(i, j + 1, period); val d = lattice(i + 1, j + 1, period)
         return (a + (b - a) * fx) * (1f - fy) + (c + (d - c) * fx) * fy
     }
-    /** 1 = full ink, lower = less ink at that pixel. Every pattern repeats on the 128 px tile. */
-    private fun ink(id: Int, x: Int, y: Int): Float {
+    /** Soft, jittered circular deposits. Cell hashes wrap at the tile boundary, so particles remain seamless. */
+    private fun spots(x: Float, y: Float, spacing: Int, tileSize: Int, radiusMin: Float, radiusMax: Float): Float {
+        val period = tileSize / spacing
+        val gx = floor(x / spacing).toInt(); val gy = floor(y / spacing).toInt()
+        var best = 0f
+        for (oy in -1..1) for (ox in -1..1) {
+            val cx = gx + ox; val cy = gy + oy
+            val a = lattice(cx, cy, period)
+            val b = lattice(cx + 19, cy - 7, period)
+            val c = lattice(cx - 11, cy + 23, period)
+            val px = (cx + 0.18f + 0.64f * a) * spacing
+            val py = (cy + 0.18f + 0.64f * b) * spacing
+            val radius = radiusMin + (radiusMax - radiusMin) * c
+            val d = hypot(x - px, y - py)
+            val edge = (1f - smooth(((d - radius * 0.58f) / max(radius * 0.72f, 0.5f)).coerceIn(0f, 1f)))
+            best = max(best, edge)
+        }
+        return best
+    }
+    /** 1 = full ink, lower = less ink at that pixel. Every pattern repeats on its tile. */
+    private fun ink(id: Int, x: Int, y: Int, tileSize: Int): Float {
         val xf = x.toFloat() + 0.5f
         val yf = y.toFloat() + 0.5f
-        fun n(cell: Int) = noise(xf, yf, cell)
+        fun n(cell: Int) = noise(xf, yf, cell, tileSize)
         return when (id) {
             1 -> { val v = n(4) * 0.65f + n(2) * 0.35f; 0.12f + 0.88f * smooth(((v - 0.25f) / 0.4f).coerceIn(0f, 1f)) }
             2 -> { val u = abs(sin(PI.toFloat() * x / 4f)); val w = abs(sin(PI.toFloat() * y / 4f)); 0.35f + 0.65f * (if (((x / 4) + (y / 4)) % 2 == 0) u else w) }
-            3 -> if (lattice(x, y, N) > 0.45f) 1f else 0.08f
+            3 -> if (lattice(x, y, tileSize) > 0.45f) 1f else 0.08f
             4 -> if ((x + y) % 8 < 4) 1f else 0.12f
             // Graphite: soft layered tooth, fine directional pencil grain and occasional paper flecks.
             5 -> {
@@ -90,7 +110,7 @@ object Textures {
             // Charcoal: broad dusty masses, granular midtones and scattered darker particles.
             7 -> {
                 val dust = n(16) * 0.48f + n(8) * 0.32f + n(2) * 0.20f
-                val fleck = lattice(floor(xf / 2f).toInt(), floor(yf / 2f).toInt(), N / 2)
+                val fleck = lattice(floor(xf / 2f).toInt(), floor(yf / 2f).toInt(), tileSize / 2)
                 (0.08f + 0.92f * smooth(((dust + (if (fleck > 0.84f) 0.16f else 0f) - 0.24f) / 0.62f).coerceIn(0f, 1f)))
             }
             // Washi: fine, mostly vertical paper fibres over a soft handmade-paper base.
@@ -127,24 +147,26 @@ object Textures {
                 val grain = n(16) * 0.55f + n(4) * 0.45f
                 if (ridge < 0.30f && grain > 0.20f) 0.18f + 0.82f * grain else 0.08f + 0.10f * grain
             }
-            // Impasto: broad, raised-looking pigment islands with irregular bright ridges and recessed gaps.
+            // Impasto: broad, continuous pigment relief with softly blended ridges, not thresholded pixel islands.
             13 -> {
-                val mass = n(16) * 0.52f + n(8) * 0.30f + n(4) * 0.18f
-                val ridge = abs(n(4) - n(8))
-                (0.08f + 0.68f * smooth(((mass - 0.24f) / 0.52f).coerceIn(0f, 1f)) + 0.24f * smooth((ridge - 0.08f) / 0.42f)).coerceIn(0f, 1f)
+                val body = n(32) * 0.48f + n(16) * 0.32f + n(8) * 0.20f
+                val ridge = abs(n(8) - n(16))
+                val crest = smooth(((ridge - 0.035f) / 0.34f).coerceIn(0f, 1f))
+                (0.22f + 0.58f * smooth(((body - 0.16f) / 0.72f).coerceIn(0f, 1f)) + 0.20f * crest).coerceIn(0f, 1f)
             }
-            // Sponge: clustered pores at several scales, with connected soft pigment islands.
+            // Sponge: connected soft pigment blooms with rounded, feathered pores at several scales.
             14 -> {
-                val pores = n(16) * 0.48f + n(8) * 0.34f + n(2) * 0.18f
-                val fleck = lattice(floor(xf / 3f).toInt(), floor(yf / 3f).toInt(), N / 3)
-                if (fleck > 0.66f) (0.12f + 0.88f * pores) else (0.05f + 0.20f * pores)
+                val bloom = n(32) * 0.46f + n(16) * 0.34f + n(8) * 0.20f
+                val pores = max(spots(xf, yf, 8, tileSize, 1.2f, 2.2f), spots(xf + 13f, yf - 9f, 16, tileSize, 1.8f, 3.4f) * 0.62f)
+                val body = 0.18f + 0.78f * smooth(((bloom - 0.20f) / 0.62f).coerceIn(0f, 1f))
+                (body * (1f - 0.68f * pores)).coerceIn(0f, 1f)
             }
-            // Spray: fine particulate field with sparse larger droplets; deterministic and tileable.
+            // Spray: individually feathered droplets over a fine continuous mist; no block-cell sampling.
             15 -> {
-                val fine = lattice(x, y, N)
-                val mid = lattice(x / 2, y / 2, N / 2)
-                val droplet = lattice(x / 8, y / 8, N / 8)
-                (0.04f + 0.20f * fine + 0.24f * mid + (if (droplet > 0.78f) 0.52f else 0f)).coerceIn(0f, 1f)
+                val mist = n(8) * 0.30f + n(4) * 0.24f + n(2) * 0.16f
+                val fine = spots(xf, yf, 4, tileSize, 0.45f, 1.15f)
+                val drops = max(spots(xf + 7f, yf + 17f, 32, tileSize, 1.6f, 3.8f), spots(xf - 11f, yf + 3f, 16, tileSize, 0.8f, 2.0f) * 0.72f)
+                (0.035f + 0.18f * mist + 0.30f * fine + 0.48f * drops).coerceIn(0f, 1f)
             }
             else -> 1f
         }
@@ -154,11 +176,16 @@ object Textures {
     @Synchronized fun tile(id: Int, amt: Float, invert: Boolean = false): Bitmap? {
         if (id <= 0 || id >= TEXTURE_NAMES.size) return null
         val q = (amt.coerceIn(0f, 1f) * 20f).roundToInt()
+        val size = if (id >= 13) PAINTERLY_N else LEGACY_N
         return tiles.getOrPut(id * 100 + q + (if (invert) 1_000_000 else 0)) {
             val strength = q / 20f
-            val bytes = ByteArray(N * N)
-            for (y in 0 until N) for (x in 0 until N) { val v = ink(id, x, y); bytes[y * N + x] = ((1f - strength * (1f - (if (invert) 1f - v else v))).coerceIn(0f, 1f) * 255f).toInt().toByte() }
-            val bmp = Bitmap.createBitmap(N, N, Bitmap.Config.ALPHA_8)
+            val bytes = ByteArray(size * size)
+            for (y in 0 until size) for (x in 0 until size) {
+                val v = ink(id, x, y, size)
+                val alpha = (1f - strength * (1f - (if (invert) 1f - v else v))).coerceIn(0f, 1f) * 255f
+                bytes[y * size + x] = (if (id <= 12) alpha.toInt() else alpha.roundToInt()).toByte()
+            }
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8)
             bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(bytes))
             bmp
         }
@@ -200,7 +227,7 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         ?.let { BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
     private val shapePaint = Paint().apply { color = Color.WHITE; isAntiAlias = b.aa > 0.02f }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val multPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN); shader = tileShader }
+    private val multPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN); shader = tileShader }
     private val blurs = HashMap<Int, BlurMaskFilter>()
     private val tmpMatrix = Matrix()
     private val tri = Path()
@@ -335,7 +362,7 @@ class PathStamper(private val sink: DabSink, private val b: Brush, private val a
         }
         if (rotated) cv.restore()
         tileShader?.let {
-            val ts = b.texScale.coerceIn(0.25f, 4f)
+            val ts = b.texScale.coerceIn(0.25f, 4f) * if (b.texImg == 0 && b.textureId >= 13) 2f else 1f
             tmpMatrix.setScale(ts, ts)
             if (b.texMoving) tmpMatrix.postTranslate(startX - ox, startY - oy) else tmpMatrix.postTranslate(-ox.toFloat(), -oy.toFloat())
             it.setLocalMatrix(tmpMatrix)

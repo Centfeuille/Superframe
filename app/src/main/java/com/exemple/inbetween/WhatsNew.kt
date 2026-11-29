@@ -38,6 +38,14 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            117, "2026-11-29", "Smoother painterly textures",
+            listOf(
+                "Impasto, Sponge and Spray have been redesigned with softer continuous pigment, rounded pores and feathered droplets. Their procedural tiles now use twice the resolution, while preserving the existing texture-scale behavior.",
+                "Texture bitmap filtering is enabled for raster brushes and vector lines. The original texture ids and saved brush settings are unchanged.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             116, "2026-11-29", "New brush tips, tip dynamics and painterly textures",
             listOf(
                 "Eight built-in tips added: Ellipse, Chisel, Pointed oval, Bristle, Tapered, Splatter, Diamond and Rough edge. The original Circle, Triangle, Square and Etched tips keep their existing ids.",

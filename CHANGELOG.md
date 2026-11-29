@@ -1,3 +1,14 @@
+## 2026-11-29 (15) — Painterly texture quality and sampling
+- AI model: GPT-6
+- Category: Fixed / Changed (no `.inb` format change; existing texture ids and controls are unchanged)
+- Request: the new Impasto, Sponge and Spray textures looked too pixelated and blocky.
+- `Engine.kt`: kept ids 0–12 on their original 128 × 128 generator and tile size. Painterly ids 13–15 now use 256 × 256 seamless ALPHA_8 tiles. Reworked Impasto as blended multi-scale pigment relief, Sponge as connected soft blooms with rounded feathered pores, and Spray as continuous mist plus individually feathered droplets; removed Spray's per-8-pixel square-cell deposits. The higher-resolution tile shader scale is compensated by 2× so the existing texture-scale control retains the same document-space tile period. Enabled bitmap filtering on the raster texture-composite paint.
+- `Vector.kt`: enabled bitmap filtering on the vector texture-composite paint and applied the same scale compensation to painterly texture ids.
+- `PROJECT_MEMORY.md`: documented the separate legacy / painterly tile resolutions and filtering. `WhatsNew.kt`: release note 117.
+- Files: `Engine.kt`, `Vector.kt`, `WhatsNew.kt`, `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected build, Gradle, workflow and signing files untouched.
+- Validation: source review of texture generation, periodic hash wrapping, all texture call sites, raster / vector shader matrices and texture-composite paints; source-level delimiter and diff checks; ZIP integrity. NOT compiled, NOT run on Android, and visual output / seams remain unverified on device (Android SDK / Gradle wrapper are not present in the supplied environment).
+- Follow-up on the tablet: draw long Impasto, Sponge and Spray strokes at multiple texture scales / strengths and invert states; inspect both raster and vector rendering; zoom in closely on particle edges and tile boundaries; compare legacy textures 1–12 to confirm their appearance is unchanged.
+
 ## 2026-11-29 (14) — New brush tips, tip dynamics and painterly textures
 - AI model: GPT-6
 - Category: Added (append-only built-in ids; `.inb` V30 is written only when one of the new per-stroke dynamics is used; V1–V29 remain readable)

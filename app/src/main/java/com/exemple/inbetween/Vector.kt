@@ -845,7 +845,8 @@ object VectorTessellator {
     private fun textureShader(s: VectorStroke): android.graphics.BitmapShader? {
         val bmp = (if (s.texImg != 0) BrushAssets.textureTile(s.texImg, s.texAmt, s.texInvert) else Textures.tile(s.texId, s.texAmt, s.texInvert)) ?: return null
         return android.graphics.BitmapShader(bmp, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT).also { sh ->
-            if (abs(s.texScale - 1f) > 0.01f) sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s.texScale, s.texScale) })
+            val textureScale = s.texScale * if (s.texImg == 0 && s.texId >= 13) 2f else 1f
+            if (abs(textureScale - 1f) > 0.01f) sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(textureScale, textureScale) })
         }
     }
 
@@ -867,7 +868,7 @@ object VectorTessellator {
             val rect = android.graphics.RectF(bounds[0], bounds[1], bounds[2], bounds[3])
             val saved = cv.saveLayer(rect, null)
             drawPath(cv, s, path, paint)
-            cv.drawRect(rect, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN); this.shader = shader })
+            cv.drawRect(rect, Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN); this.shader = shader })
             cv.restoreToCount(saved)
         } else drawPath(cv, s, path, paint)
         paint.maskFilter = null
