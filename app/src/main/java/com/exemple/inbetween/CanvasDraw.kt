@@ -291,12 +291,13 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
                     // Interpolation drag with the Selection tool: the current frame shows no lines and no points (only the preview is worked on).
                     // Points view (Selection tool button): 0 = every point, 1 = only the anchor points, 2 = none.
                     val pointView = if (ed.tool == 2) ed.vecPointView else 0
+                    val selMasks = if (ed.vecSel.isEmpty()) null else SelMasks.of(vecShowStrokes, ed.vecSel) // per-point mask instead of a boxed set lookup for every point on every frame
                     if (vecPrevLayer == null) for ((si, vs) in vecShowStrokes.withIndex()) {
                         if (vs.points.size > 1 && ed.tool != 2) drawPoly(vs.points.map { Offset(it.x, it.y) }, vs.isClosed, Color(0xAA3B82F6), 1.2f * px1) // the thin blue centreline is not drawn with the Selection tool
                         val anchorCols = AnchorRanks(vs.points)
                         for ((pi, vp) in vs.points.withIndex()) {
                             if (pointView == 2 || (pointView == 1 && vp.anchor <= 0)) continue
-                            val picked = ed.vecSel.contains(vecKey(si, pi))
+                            val picked = selMasks?.masks?.get(si)?.get(pi) == true
                             val e = vp.elevationOffset
                             val r = (3.5f + kotlin.math.min(abs(e), 12f) * 0.25f + (if (vp.anchor > 0) 2.5f else 0f)) * px1
                             val tint = if (vp.anchor > 0) Color(anchorCols.color(vp.anchor)) else if (picked) Color(0xFFFF9800) else if (e > 0.5f) Color(0xFF66BB6A) else if (e < -0.5f) Color(0xFFAB47BC) else Color.White

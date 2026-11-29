@@ -67,6 +67,9 @@ class TileSink(private val set: TileSet, private val erase: Boolean, private val
     }
 }
 
+/** The tessellated outline of one stroke of a live vector edit (see [TileSet.liveVector]); [path] is null for a dot. */
+class LiveOutline(@JvmField val bounds: FloatArray, @JvmField val path: Path?)
+
 class TileSet {
     private val tiles = HashMap<Long, Tile>()
     /** Number of strokes of the cel already applied (same contract as the old CelCache count: Int.MAX_VALUE forces a rebuild). */
@@ -271,23 +274,69 @@ class TileSet {
         eachTileF(b[0], b[1], b[2], b[3], true) { tile -> VectorTessellator.render(tile.cv, s, outline, b, paint) }
     }
 
+    /** Calls [block] with the (tx, ty) of every tile the rectangle covers (same range and limits as [eachTileF]); tiles need not exist. */
+    private inline fun forTilesOf(x0: Float, y0: Float, x1: Float, y1: Float, block: (Int, Int) -> Unit) {
+        val lim = 1e7f; val size = TileCache.T; val m = TileCache.MAXI
+        val ix0 = floor(x0.coerceIn(-lim, lim)).toInt(); val iy0 = floor(y0.coerceIn(-lim, lim)).toInt()
+        val ix1 = ceil(x1.coerceIn(-lim, lim)).toInt(); val iy1 = ceil(y1.coerceIn(-lim, lim)).toInt()
+        val tx0 = max(-m, Math.floorDiv(ix0, size)); val tx1 = min(m, Math.floorDiv(ix1 - 1, size))
+        val ty0 = max(-m, Math.floorDiv(iy0, size)); val ty1 = min(m, Math.floorDiv(iy1 - 1, size))
+        for (ty in ty0..ty1) for (tx in tx0..tx1) block(tx, ty)
+    }
+
     /**
      * Live vector edit (dragging / transforming points): puts back the pixels of [base] (the cel without the strokes being edited) on every tile the
-     * [rects] touch, then draws the [moving] strokes there. Everything else stays as it is, so a drag costs the moving strokes only, not the whole cel.
-     * Every moving stroke must lie inside [rects]. [base] null = nothing static below.
+     * [rects] touch (the old and new place of the strokes that CHANGED in this step), then draws there the [moving] strokes that overlap those tiles, clipped to
+     * them. Every other tile stays as it is, so a step costs the changed strokes (and what overlaps them), not every stroke touched earlier in the drag.
+     * Every changed stroke must lie inside [rects]. [base] null = nothing static below. [outlines] keeps the tessellated outline of the moving strokes between steps
+     * (an unchanged stroke keeps its instance, so it is not tessellated again); it is pruned to the strokes still moving.
      */
-    fun liveVector(base: TileSet?, moving: List<VectorStroke>, rects: List<FloatArray>) {
+    fun liveVector(base: TileSet?, moving: List<VectorStroke>, rects: List<FloatArray>, outlines: MutableMap<VectorStroke, LiveOutline>? = null) {
         synchronized(this) {
             val size = TileCache.T
-            val keys = HashSet<Long>()
-            for (r in rects) eachTileF(r[0], r[1], r[2], r[3], false) { t -> keys.add(key(t.tx, t.ty)) }
-            for (k in keys) {
+            val dirty = HashSet<Long>()
+            for (r in rects) forTilesOf(r[0], r[1], r[2], r[3]) { tx, ty -> dirty.add(key(tx, ty)) }
+            for (k in dirty) {
                 val t = tiles[k] ?: continue
                 t.bmp.eraseColor(0)
                 val bt = base?.tile(t.tx, t.ty, false)
                 if (bt != null) t.cv.drawBitmap(bt.bmp, (t.tx * size).toFloat(), (t.ty * size).toFloat(), null)
             }
-            for (s in moving) stampStroke(s)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val used = if (outlines != null) java.util.IdentityHashMap<VectorStroke, LiveOutline>() else null
+            for (s in moving) {
+                val cached = outlines?.get(s)
+                val b = cached?.bounds ?: VectorTessellator.bounds(s)
+                var hits = false
+                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty -> if (!hits && dirty.contains(key(tx, ty))) hits = true }
+                if (!hits) { if (cached != null) used?.put(s, cached); continue } // nothing of it lies on a redrawn tile: its pixels there are already right
+                val lo = cached ?: LiveOutline(b, VectorTessellator.path(s))
+                used?.put(s, lo)
+                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty -> if (dirty.contains(key(tx, ty))) tile(tx, ty, true)?.let { VectorTessellator.render(it.cv, s, lo.path, b, paint) } }
+            }
+            if (outlines != null && used != null) { outlines.clear(); outlines.putAll(used) }
+            touch()
+        }
+    }
+
+    /**
+     * Redraws only the tiles under [rects] from [strokes] ([bounds] = their bounds, same order; the caller passes just the strokes that overlap the rects): the tiles are
+     * cleared first. Used to take a stroke out of the base set of a live edit without rebuilding the whole set.
+     */
+    fun restampRegion(rects: List<FloatArray>, strokes: List<VectorStroke>, bounds: List<FloatArray>) {
+        synchronized(this) {
+            val dirty = HashSet<Long>()
+            for (r in rects) forTilesOf(r[0], r[1], r[2], r[3]) { tx, ty -> dirty.add(key(tx, ty)) }
+            for (k in dirty) tiles[k]?.bmp?.eraseColor(0)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (i in strokes.indices) {
+                val s = strokes[i]; val b = bounds[i]
+                var hits = false
+                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty -> if (!hits && dirty.contains(key(tx, ty))) hits = true }
+                if (!hits) continue
+                val outline = VectorTessellator.path(s)
+                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty -> if (dirty.contains(key(tx, ty))) tile(tx, ty, true)?.let { VectorTessellator.render(it.cv, s, outline, b, paint) } }
+            }
             touch()
         }
     }

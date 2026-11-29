@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            123, "2026-11-30", "Smoother Transform, Warp and Reshape on vector lines",
+            listOf(
+                "Moving, warping and reshaping many lines at once does less work per pen step: lines you already touched in the same drag are no longer redrawn unless something under them changed.",
+                "Starting to move one more line during a drag no longer rebuilds the picture of every other line.",
+                "Warp and Puppet Warp fit the bent lines back to few points much faster. The result is the same as before.",
+                "Not compiled or measured on a device yet.",
+            )
+        ),
+        ReleaseNote(
             122, "2026-11-29", "Faster with many vector lines",
             listOf(
                 "Lines that did not change are no longer re-read and re-encoded every time you hover, select, draw, erase or undo, which was the main cost of dense vector drawings.",

@@ -123,6 +123,7 @@ internal fun CanvasCtx.vecThrottled(edit: () -> Unit) {
 internal fun CanvasCtx.vecFinishLive() {
     vecPending?.let { it() }; vecPending = null
     vecLiveCels?.forEach { it.finish() }; vecLiveCels = null
+    SelMasks.release()
 }
 
 internal fun CanvasCtx.vecApplyAll(sc: VecScope, edited: List<VectorStroke>) {

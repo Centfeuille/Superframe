@@ -151,14 +151,15 @@ fun vecDeform(strokes: List<VectorStroke>, sel: Set<Long>, d: VecDeform, lockWei
     if (sel.isEmpty() || d.isIdentity) return strokes
     val area = if (lockWeight) 1f else d.mat.area.coerceIn(0.02f, 50f)
     val xy = FloatArray(2)
+    val sm = SelMasks.of(strokes, sel) // per-stroke masks, built once per drag (no boxed lookup per point and event)
     return strokes.mapIndexed { si, s ->
-        var count = 0
-        for (pi in s.points.indices) if (sel.contains(vecKey(si, pi))) count++
-        if (count == 0) return@mapIndexed s
+        val mask = sm.masks[si]
+        val count = sm.counts[si]
+        if (mask == null || count == 0) return@mapIndexed s
         val whole = count == s.points.size
         if (!whole || d.mesh == null || s.points.size < 2) {
             val pts = s.points.mapIndexed { pi, p ->
-                if (!sel.contains(vecKey(si, pi))) p
+                if (!mask[pi]) p
                 else { d.map(p.x, p.y, xy); p.copy(x = xy[0], y = xy[1], elevationOffset = if (whole) p.elevationOffset * area else p.elevationOffset) }
             }
             return@mapIndexed if (whole) s.copy(points = pts, baseWidth = s.baseWidth * area) else s.copy(points = pts)

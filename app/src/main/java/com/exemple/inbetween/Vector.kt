@@ -293,6 +293,32 @@ fun vecKey(stroke: Int, point: Int): Long = (stroke.toLong() shl 32) or (point.t
 fun vecKeyStroke(k: Long): Int = (k shr 32).toInt()
 fun vecKeyPoint(k: Long): Int = k.toInt()
 
+/**
+ * The selected point keys of a stroke list as per-stroke masks. A drag (Transform, Warp, Puppet, point move) runs the same edit on the SAME stroke list and the same
+ * selection set for every pen event; looking every point up in a Set<Long> boxed a Long per point per event. The masks are built once (from the selection, not from every
+ * point) and reused while both objects stay the same (and the set keeps its size). [masks] has null for a stroke without selected points; [counts] the number selected.
+ */
+class SelMasks(val strokes: List<VectorStroke>, val sel: Set<Long>, val selSize: Int, val masks: Array<BooleanArray?>, val counts: IntArray) {
+    companion object {
+        // a few slots: the edit (original strokes) and the point overlay (strokes just applied) ask for different lists with the same selection on every event
+        private val slots = arrayOfNulls<SelMasks>(4)
+        private var next = 0
+        /** Drops the cached masks (and the stroke lists they hold) when a drag ends. */
+        @Synchronized fun release() { for (i in slots.indices) slots[i] = null }
+        @Synchronized fun of(strokes: List<VectorStroke>, sel: Set<Long>): SelMasks {
+            for (sl in slots) if (sl != null && sl.strokes === strokes && sl.sel === sel && sl.selSize == sel.size) return sl
+            val masks = arrayOfNulls<BooleanArray>(strokes.size); val counts = IntArray(strokes.size)
+            for (k in sel) {
+                val si = vecKeyStroke(k); val pi = vecKeyPoint(k)
+                if (si < 0 || si >= strokes.size || pi < 0 || pi >= strokes[si].points.size) continue
+                val m = masks[si] ?: BooleanArray(strokes[si].points.size).also { masks[si] = it }
+                if (!m[pi]) { m[pi] = true; counts[si]++ }
+            }
+            return SelMasks(strokes, sel, sel.size, masks, counts).also { slots[next] = it; next = (next + 1) % slots.size }
+        }
+    }
+}
+
 // ---------- Ribbon tessellation ----------
 
 object VectorTessellator {
@@ -948,12 +974,15 @@ object VectorSimplify {
             val line = VectorTessellator.centerline(idx.map { pts[it] }, false)
             if (line.size < 4) break
             var added = false
+            var hint = 0 // centreline segment nearest to the previous sample: the samples run along the curve, so the next one is almost always near it
             for (k in 0 until idx.size - 1) {
                 val a = idx[k]; val b = idx[k + 1]
                 var worst = epsilon; var wi = -1
                 for (i in a + 1 until b) {
-                    val d = distToLine(line, pts[i].x, pts[i].y)
-                    if (d > worst) { worst = d; wi = i }
+                    // only a distance ABOVE the current worst matters, so the scan stops as soon as a segment is within it (same result as the full scan, far fewer segments)
+                    val h = distToLineAbove(line, pts[i].x, pts[i].y, worst, hint)
+                    if (h.d > worst) { worst = h.d; wi = i }
+                    hint = h.seg
                 }
                 if (wi >= 0) { keep[wi] = true; added = true }
             }
@@ -985,16 +1014,48 @@ object VectorSimplify {
         return if (fitted.size == pts.size) stroke else stroke.copy(points = fitted)
     }
 
-    private fun distToLine(line: FloatArray, px: Float, py: Float): Float {
-        var best = Float.MAX_VALUE
-        var i = 0
-        while (i + 3 < line.size) {
-            val d = segDist(px, py, line[i], line[i + 1], line[i + 2], line[i + 3])
-            if (d < best) best = d
-            i += 2
+    /** Result of [distToLineAbove]: [d] is exact when it is above the limit, otherwise only an upper bound that is at most the limit; [seg] = segment where the scan ended. */
+    private class LineHit { @JvmField var d = 0f; @JvmField var seg = 0 }
+    private val lineHit = ThreadLocal.withInitial { LineHit() }
+
+    /**
+     * Distance from (px, py) to the polyline [line] (x, y pairs), searched outward from segment [hint] in both directions; stops as soon as a segment is
+     * within [limit]. A caller that only needs distances above [limit] gets the same answer as with a full scan.
+     */
+    private fun distToLineAbove(line: FloatArray, px: Float, py: Float, limit: Float, hint: Int): LineHit {
+        val out = lineHit.get()!!
+        val segs = line.size / 2 - 1
+        if (segs < 1) { out.d = Float.MAX_VALUE; out.seg = 0; return out }
+        val lim2 = limit * limit
+        var best2 = Float.MAX_VALUE; var bestSeg = 0
+        val h = hint.coerceIn(0, segs - 1)
+        var step = 0
+        while (true) {
+            val lo = h - step; val hi = h + step
+            if (lo < 0 && hi >= segs) break
+            if (lo >= 0) {
+                val d2 = segDist2(px, py, line[lo * 2], line[lo * 2 + 1], line[lo * 2 + 2], line[lo * 2 + 3])
+                if (d2 < best2) { best2 = d2; bestSeg = lo; if (best2 <= lim2) break }
+            }
+            if (step > 0 && hi < segs) {
+                val d2 = segDist2(px, py, line[hi * 2], line[hi * 2 + 1], line[hi * 2 + 2], line[hi * 2 + 3])
+                if (d2 < best2) { best2 = d2; bestSeg = hi; if (best2 <= lim2) break }
+            }
+            step++
         }
-        return best
+        out.d = kotlin.math.sqrt(best2); out.seg = bestSeg
+        return out
     }
+
+    private fun segDist2(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = bx - ax; val dy = by - ay
+        val l2 = dx * dx + dy * dy
+        if (l2 < 1e-9f) { val ex = px - ax; val ey = py - ay; return ex * ex + ey * ey }
+        val t = (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0f, 1f)
+        val ex = px - (ax + dx * t); val ey = py - (ay + dy * t)
+        return ex * ex + ey * ey
+    }
+
 
     private fun rdpKeep(pts: List<VectorPoint>, epsilon: Float, widthScale: Float): BooleanArray {
         val n = pts.size
@@ -1021,13 +1082,7 @@ object VectorSimplify {
         return keep
     }
 
-    private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
-        val dx = bx - ax; val dy = by - ay
-        val l2 = dx * dx + dy * dy
-        if (l2 < 1e-9f) return hypot(px - ax, py - ay)
-        val t = (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0f, 1f)
-        return hypot(px - (ax + dx * t), py - (ay + dy * t))
-    }
+    private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float = kotlin.math.sqrt(segDist2(px, py, ax, ay, bx, by))
 }
 
 // ---------- Post-stroke editing ----------
@@ -1181,13 +1236,13 @@ object VectorEdit {
         val v = FloatArray(9); m.getValues(v)
         val area = if (lockWeight) 1f else kotlin.math.sqrt(abs(v[0] * v[4] - v[1] * v[3])).coerceIn(0.02f, 50f)
         val xy = FloatArray(2)
+        val sm = SelMasks.of(strokes, selected)
         return strokes.mapIndexed { si, s ->
-            var count = 0
-            for (pi in s.points.indices) if (selected.contains(vecKey(si, pi))) count++
-            if (count == 0) return@mapIndexed s // untouched strokes keep their instance (the live editor skips them)
-            val all = count == s.points.size
+            val mask = sm.masks[si]
+            if (mask == null || sm.counts[si] == 0) return@mapIndexed s // untouched strokes keep their instance (the live editor skips them)
+            val all = sm.counts[si] == s.points.size
             val pts = s.points.mapIndexed { pi, p ->
-                if (!selected.contains(vecKey(si, pi))) p
+                if (!mask[pi]) p
                 else { xy[0] = p.x; xy[1] = p.y; m.mapPoints(xy); p.copy(x = xy[0], y = xy[1], elevationOffset = if (all) p.elevationOffset * area else p.elevationOffset) }
             }
             if (all) s.copy(points = pts, baseWidth = s.baseWidth * area) else s.copy(points = pts)
@@ -2975,11 +3030,13 @@ object VectorMerge {
  * The stroke count never changes (indices of strokes stay valid).
  */
 object VectorBrush {
+    // sqrt of the squared distance instead of Math.hypot (several times slower; this runs for every segment of every line on every pen event)
     private fun segDist(px: Float, py: Float, a: VectorPoint, b: VectorPoint): Float {
         val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
-        if (l2 < 1e-9f) return hypot(px - a.x, py - a.y)
+        if (l2 < 1e-9f) { val ex = px - a.x; val ey = py - a.y; return kotlin.math.sqrt(ex * ex + ey * ey) }
         val t = (((px - a.x) * dx + (py - a.y) * dy) / l2).coerceIn(0f, 1f)
-        return hypot(px - (a.x + dx * t), py - (a.y + dy * t))
+        val ex = px - (a.x + dx * t); val ey = py - (a.y + dy * t)
+        return kotlin.math.sqrt(ex * ex + ey * ey)
     }
 
     /**
@@ -3029,7 +3086,7 @@ object VectorBrush {
             val s = if (mode == 1 && hypot(dx, dy) < 1e-4f) s0 else ensureHandle(s0, cx, cy, r, if (onInsert == null) null else { at, np -> onInsert(s0.id, at, np) })
             val pts = s.points; val n = pts.size
             val closed = s.isClosed && n >= 3
-            val w = FloatArray(n) { VectorEdit.falloff(hypot(pts[it].x - cx, pts[it].y - cy), r) }
+            val w = FloatArray(n) { val ex = pts[it].x - cx; val ey = pts[it].y - cy; VectorEdit.falloff(kotlin.math.sqrt(ex * ex + ey * ey), r) }
             if (w.all { it <= 0f }) return@map s
             val res = ArrayList<VectorPoint>(n)
             // arc length (for the wobble) and the sideways direction at every point
@@ -3365,8 +3422,9 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
     private var cur: List<VectorStroke> = orig
     private val moved = BooleanArray(orig.size)
     private var base: TileSet? = null
-    private var baseStale = true
     private var broken = false
+    private val bnd = arrayOfNulls<FloatArray>(orig.size) // bounds of the strokes that have not moved (their instance never changes before they move)
+    private val outlines = java.util.IdentityHashMap<VectorStroke, LiveOutline>() // tessellated outlines of the moving strokes, reused while a stroke is unchanged
 
     private fun full(edited: List<VectorStroke>) { // the number of strokes changed: the plain path (clear, refill, rebuild)
         cel.strokes.clear(); cel.vecRev++
@@ -3375,6 +3433,8 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
         cur = edited
     }
 
+    private fun staticBounds(j: Int): FloatArray = bnd[j] ?: VectorTessellator.bounds(cur[j]).also { bnd[j] = it }
+
     fun apply(edited: List<VectorStroke>) {
         if (broken || edited.size != cur.size || cel.strokes.size != cur.size) { broken = true; full(edited); return }
         val set = TileCache.peek(cel.strokes)
@@ -3382,28 +3442,42 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
         val changed = ArrayList<Int>()
         for (j in edited.indices) if (edited[j] !== cur[j]) changed.add(j)
         if (changed.isEmpty()) return
+        // Only the tiles the CHANGED strokes covered (old place) and cover now (new place) are redrawn; strokes that moved earlier and did not change in this step
+        // are redrawn only where they overlap those tiles (see TileSet.liveVector).
         val rects = ArrayList<FloatArray>()
+        val newlyMoved = ArrayList<Int>()
         for (j in changed) {
-            rects.add(VectorTessellator.bounds(cur[j]))
-            if (!moved[j]) { moved[j] = true; baseStale = true }
+            rects.add(if (moved[j]) outlines[cur[j]]?.bounds ?: VectorTessellator.bounds(cur[j]) else staticBounds(j))
+            rects.add(VectorTessellator.bounds(edited[j]))
+            if (!moved[j]) { moved[j] = true; newlyMoved.add(j) }
         }
         set.pinned = true
-        if (baseStale) {
-            base?.clear()
+        val b0 = base
+        if (b0 == null) { // first step: every stroke that has not moved goes into the base set
             val b = TileSet()
             for (j in edited.indices) if (!moved[j]) b.stampStroke(cur[j])
-            base = b; baseStale = false
+            base = b
+        } else if (newlyMoved.isNotEmpty()) {
+            // a stroke started to move: take it out of the base set, in the tiles it covered only (the strokes that do not move and overlap them are drawn there again)
+            val region = newlyMoved.map { staticBounds(it) }
+            val strokes = ArrayList<VectorStroke>(); val bounds = ArrayList<FloatArray>()
+            for (j in edited.indices) {
+                if (moved[j]) continue
+                val bj = staticBounds(j)
+                if (region.any { r -> bj[0] <= r[2] && r[0] <= bj[2] && bj[1] <= r[3] && r[1] <= bj[3] }) { strokes.add(cur[j]); bounds.add(bj) }
+            }
+            b0.restampRegion(region, strokes, bounds)
         }
         val moving = ArrayList<VectorStroke>()
-        for (j in edited.indices) if (moved[j]) { moving.add(edited[j]); rects.add(VectorTessellator.bounds(edited[j])) }
-        set.liveVector(base, moving, rects)
+        for (j in edited.indices) if (moved[j]) moving.add(edited[j])
+        set.liveVector(base, moving, rects, outlines)
         cel.vecRev++
         for (j in changed) cel.strokes[j] = edited[j].toInk()
         cur = edited
     }
 
     fun finish() {
-        base?.clear(); base = null
+        base?.clear(); base = null; outlines.clear()
         val set = TileCache.peek(cel.strokes)
         set?.pinned = false
         if (broken) return

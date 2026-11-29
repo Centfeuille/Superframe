@@ -941,3 +941,8 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-11-29 (21) — Vector parse / encode memo (see CHANGELOG)
 - `Ink.vecStroke` (parsed cache) and `VectorStroke.inkCache` (encoded cache) make `toVectorStroke()` / `toInk()` cheap for unchanged lines. Never edit an `Ink`'s arrays or a `VectorStroke`'s point list in place; always `copy()`. `VectorEdit.weights` uses a grid. Open candidates: `VectorGaps` (grid, off the UI thread, no 20 000-point cut-off), outline `Path` LRU in `TileSet.stampStroke`.
+
+## 2026-11-30 — Live vector edit cost (see CHANGELOG)
+- `TileSet.liveVector(base, moving, rects, outlines)` redraws only the tiles under `rects`, which must be the old AND new bounds of the strokes that CHANGED in the step (not of every moving stroke); a moving stroke is drawn only on those tiles. Anything that calls it must keep that contract or pixels of unchanged strokes will be missing / doubled on other tiles. `VecLiveCel` owns the `LiveOutline` cache (identity of an unchanged `VectorStroke`), the cached bounds of static strokes and the local base-set patch (`TileSet.restampRegion`).
+- `SelMasks.of(strokes, sel)` gives per-stroke selection masks (identity cache on the list and the set, size checked, 4 slots, `release()` at the end of a drag). Never mutate a selection set in place while a drag runs.
+- `VectorSimplify.fitFlags` stops its centre-line scan early (`distToLineAbove`); results equal the full scan. Not compiled or run.
