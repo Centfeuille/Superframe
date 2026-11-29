@@ -43,6 +43,13 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,11 +80,14 @@ private val SETTINGS_PAGES = listOf(
     SettingsCategory("Appearance", Icons.Filled.Palette),
     SettingsCategory("Keyboard", Icons.Filled.Keyboard),
     SettingsCategory("Startup", Icons.Filled.PowerSettingsNew),
+    SettingsCategory("Defaults", Icons.Filled.Tune),
+    SettingsCategory("Performance", Icons.Filled.Speed),
+    SettingsCategory("Backup", Icons.Filled.Backup),
     SettingsCategory("Safety", Icons.Filled.Security)
 )
 
 @Composable
-fun SettingsDialog(onKeyboard: () -> Unit, onCalibratePen: () -> Unit, onClose: () -> Unit) {
+fun SettingsDialog(onCalibratePen: () -> Unit, onClose: () -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         HideSystemBarsInWindow() // emits no layout: it only runs inside the dialog's window
@@ -126,8 +136,11 @@ fun SettingsDialog(onKeyboard: () -> Unit, onCalibratePen: () -> Unit, onClose: 
                                 3 -> TimingsPage()
                                 4 -> CuesPage()
                                 5 -> AppearancePage()
-                                6 -> KeyboardPage(onKeyboard)
+                                6 -> KeyboardShortcutsPanel(LocalContext.current.filesDir)
                                 7 -> StartupPage()
+                                8 -> DefaultsPage()
+                                9 -> PerformancePage()
+                                10 -> BackupPage()
                                 else -> SafetyPage()
                             }
                         }
@@ -139,25 +152,15 @@ fun SettingsDialog(onKeyboard: () -> Unit, onCalibratePen: () -> Unit, onClose: 
 }
 
 @Composable
-private fun KeyboardPage(onKeyboard: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onKeyboard() }.padding(horizontal = 8.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Filled.Keyboard, null, Modifier.size(24.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Keyboard shortcuts")
-            Text("View and rebind keys for playback, tools, layers and the view", fontSize = 12.sp, color = Color.Gray)
-        }
-        Icon(Icons.Filled.KeyboardArrowRight, null, Modifier.size(24.dp))
-    }
-}
-
-@Composable
 private fun LayoutPage() {
     SwitchRow("Left-handed layout", "Tool panel, tool options, the fullscreen tool puck, the Cut and camera panels and the vector bars move to the other side. The timeline is not mirrored.", AppSettings.leftHanded) { AppSettings.leftHanded = it; AppSettings.save() }
     SwitchRow("Open Cuts in fullscreen", "Panels start hidden; the fullscreen button brings them back.", AppSettings.startFullscreen) { AppSettings.startFullscreen = it; AppSettings.save() }
+    Text("Tools in the tool panel", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+    Text("Hidden tools stay reachable with their keyboard shortcut. The Brush and the tool in use are always shown.", fontSize = 12.sp, color = Color.Gray)
+    listOf(1 to "Eraser", 2 to "Selection", 3 to "Fill", 4 to "Line / shapes", 5 to "Eyedropper", 6 to "Reshape").forEach { (t, name) ->
+        val shown = (AppSettings.hiddenTools shr t) and 1 == 0
+        SwitchRow(name, null, shown) { AppSettings.hiddenTools = if (it) AppSettings.hiddenTools and (1 shl t).inv() else AppSettings.hiddenTools or (1 shl t); AppSettings.save() }
+    }
     SliderRow("Timeline height", "${AppSettings.timelineHeightDp.roundToInt()} dp", AppSettings.timelineHeightDp, 96f..520f, 0, "Applies the next time the app starts; dragging the timeline's handle still resizes it for the session.") { AppSettings.timelineHeightDp = it.roundToInt().toFloat() }
 }
 
@@ -172,6 +175,8 @@ private fun PenPage(onCalibratePen: () -> Unit) {
     }
     if (PenCalibration.hasData) SwitchRow("Enable pen calibration", "Apply the saved screen-space correction to stylus and eraser input.", PenCalibration.enabled) { PenCalibration.enabled = it; AppSettings.save() }
     if (PenCalibration.hasData) TextButton(onClick = { PenCalibration.reset(); AppSettings.save() }) { Text("Reset pen calibration") }
+    ChoiceRow("S Pen side button (hold while touching down)", listOf("Nothing", "Eraser", "Eyedropper", "Undo", "Redo"), AppSettings.penButton) { AppSettings.penButton = it; AppSettings.save() }
+    SwitchRow("Palm rejection", "Fingers are ignored while the pen is hovering above the screen or touching it. Off: fingers always pan, zoom and scrub.", AppSettings.palmReject) { AppSettings.palmReject = it; AppSettings.save() }
 }
 
 @Composable
@@ -210,6 +215,52 @@ private fun AppearancePage() {
             )
         }
     }
+    var scalePending by remember { mutableIntStateOf(AppSettings.uiScalePct) } // applied on release, so the window does not resize under the finger
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Interface scale", fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text("$scalePending %", fontSize = 13.sp, color = Color.Gray)
+        }
+        Slider(value = scalePending.toFloat(), onValueChange = { scalePending = (it / 5f).roundToInt() * 5 }, valueRange = 80f..140f, onValueChangeFinished = { AppSettings.uiScalePct = scalePending; AppSettings.save() })
+        Text("Enlarges or shrinks panels, buttons and text; applied when you let go. 100 % is the normal size.", fontSize = 12.sp, color = Color.Gray)
+    }
+    SwitchRow("Button descriptions", "Show the hover description of a button when the pen or mouse rests on it.", AppSettings.tooltips) { AppSettings.tooltips = it; AppSettings.save() }
+    SwitchRow("Haptic feedback", "A short vibration when a scrub step passes a drawing and when the pen button runs undo / redo.", AppSettings.haptics) { AppSettings.haptics = it; AppSettings.save() }
+}
+
+@Composable
+private fun DefaultsPage() {
+    Text("Applied every time the app starts. Changing them in the editor still works for the session.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp))
+    SwitchRow("Timeline selection mode on", "Tap or drag frames and diamond keys to select them without the double-touch.", AppSettings.defTimelineSelect) { AppSettings.defTimelineSelect = it; AppSettings.save() }
+    SwitchRow("Ripple retiming on", "Retiming a frame keeps the layer length (neighbouring frames give way).", AppSettings.defRipple) { AppSettings.defRipple = it; AppSettings.save() }
+    SliderRow("Vector Merge reach", "${AppSettings.defMergeRadius.roundToInt()} px", AppSettings.defMergeRadius, 4f..80f, 0, "How close the end of a line must come to another line to join it.") { AppSettings.defMergeRadius = it.roundToInt().toFloat() }
+    SliderRow("Anchor tip sensitivity", "${(AppSettings.defTipSens * 100).roundToInt()} %", AppSettings.defTipSens, 0f..1f, 19, "How gentle a bend may be to get an automatic tip anchor on closed lines.") { AppSettings.defTipSens = (it * 20f).roundToInt() / 20f }
+}
+
+@Composable
+private fun PerformancePage() {
+    val auto = AppSettings.tileBudgetMb == 0
+    SwitchRow("Automatic tile memory", "The drawing cache follows the device RAM (128 to 320 MB). Off: set the amount yourself.", auto) { AppSettings.tileBudgetMb = if (it) 0 else 256; AppSettings.save() }
+    if (!auto) SliderRow("Tile memory", "${AppSettings.tileBudgetMb} MB", AppSettings.tileBudgetMb.toFloat(), 64f..1024f, 0, "More memory keeps dense multi-layer frames cached; too much can make Android close the app. Applies the next time the app starts.") { AppSettings.tileBudgetMb = (it / 32f).roundToInt() * 32 }
+}
+
+@Composable
+private fun BackupPage() {
+    val ctx = LocalContext.current
+    var message by remember { mutableStateOf<String?>(null) }
+    val exportPick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) message = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(AppSettings.exportJson().toByteArray(Charsets.UTF_8)) } }.isSuccess) "Settings exported." else "Export failed."
+    }
+    val importPick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            message = if (text != null && AppSettings.importJson(text)) "Settings imported." else "That file is not an Inbetween settings file."
+        }
+    }
+    Text("Settings, pen calibration and keyboard shortcuts in one file. Brushes and palettes are exported from their own panels.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp))
+    TextButton(onClick = { exportPick.launch("inbetween-settings.json") }) { Text("Export settings") }
+    TextButton(onClick = { importPick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import settings") }
+    message?.let { Text(it, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
 }
 
 @Composable
@@ -221,6 +272,11 @@ private fun StartupPage() {
 @Composable
 private fun SafetyPage() {
     SwitchRow("Confirm destructive actions", "Ask before deleting a Cut and before a Cut resize / Stretch that clears Undo.", AppSettings.confirmDestructive) { AppSettings.confirmDestructive = it; AppSettings.save() }
+    SwitchRow("Automatic recovery snapshots", "Keeps a crash-recovery copy of the open Cut while you edit. Off: only normal saves protect your work.", AppSettings.recoveryOn) { AppSettings.recoveryOn = it; AppSettings.save() }
+    if (AppSettings.recoveryOn) {
+        SliderRow("Snapshot after idle", "${AppSettings.recoveryIdleTenths / 10f} s", AppSettings.recoveryIdleTenths.toFloat(), 5f..300f, 0, "How long you must pause before a snapshot is written.") { AppSettings.recoveryIdleTenths = (it / 5f).roundToInt() * 5 }
+        SliderRow("Snapshot while editing", "${AppSettings.recoveryForceSec} s", AppSettings.recoveryForceSec.toFloat(), 10f..300f, 0, "A snapshot is forced this long after the first unsaved edit, even without a pause.") { AppSettings.recoveryForceSec = (it / 5f).roundToInt() * 5 }
+    }
 }
 
 @Composable

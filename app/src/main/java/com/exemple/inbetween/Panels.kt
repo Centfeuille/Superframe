@@ -152,7 +152,7 @@ fun Tip(text: String, content: @Composable () -> Unit) {
     val hovered by src.collectIsHoveredAsState()
     Box(Modifier.hoverable(src)) {
         content()
-        if (hovered && text.isNotEmpty()) Popup(popupPositionProvider = TipPos) {
+        if (hovered && text.isNotEmpty() && AppSettings.tooltips) Popup(popupPositionProvider = TipPos) {
             Text(text, Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xEE111114)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp, color = Color.White)
         }
     }
@@ -292,12 +292,12 @@ fun ToolPanel(ed: Editor, cut: Cut, panel: Int, setPanel: (Int) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ToolBtn(ed.tool == 0, "Brush (tap again for presets)", { tap(0) }) { Icon(Icons.Filled.BrushIc, null, tint = fg(0)) }
-            ToolBtn(ed.tool == 1, "Eraser (tap again for presets)", { tap(1) }) { EraserIcon(fg(1)) }
-            ToolBtn(ed.tool == 2, "Selection (tap again for modes)", { tap(2) }) { Icon(Icons.Filled.SelectAll, null, tint = fg(2)) }
-            ToolBtn(ed.tool == 3, "Fill (tap again for options)", { tap(3) }) { Icon(Icons.Filled.FormatColorFill, null, tint = fg(3)) }
-            ToolBtn(ed.tool == 4, "Line / shapes (tap again for options)", { tap(4) }) { Icon(Icons.Filled.HorizontalRule, null, tint = fg(4)) }
-            ToolBtn(ed.tool == 5, "Eyedropper / color picker", { tap(5) }) { Text("◉", color = fg(5), fontSize = 22.sp) }
-            ToolBtn(ed.tool == 6, "Reshape: shift, smoothen or distort lines (tap again for the sub-tools, size and strength)", { tap(6) }) { Icon(ReshapeIcon, null, tint = fg(6)) }
+            if (AppSettings.toolShown(1, ed.tool)) ToolBtn(ed.tool == 1, "Eraser (tap again for presets)", { tap(1) }) { EraserIcon(fg(1)) }
+            if (AppSettings.toolShown(2, ed.tool)) ToolBtn(ed.tool == 2, "Selection (tap again for modes)", { tap(2) }) { Icon(Icons.Filled.SelectAll, null, tint = fg(2)) }
+            if (AppSettings.toolShown(3, ed.tool)) ToolBtn(ed.tool == 3, "Fill (tap again for options)", { tap(3) }) { Icon(Icons.Filled.FormatColorFill, null, tint = fg(3)) }
+            if (AppSettings.toolShown(4, ed.tool)) ToolBtn(ed.tool == 4, "Line / shapes (tap again for options)", { tap(4) }) { Icon(Icons.Filled.HorizontalRule, null, tint = fg(4)) }
+            if (AppSettings.toolShown(5, ed.tool)) ToolBtn(ed.tool == 5, "Eyedropper / color picker", { tap(5) }) { Text("◉", color = fg(5), fontSize = 22.sp) }
+            if (AppSettings.toolShown(6, ed.tool)) ToolBtn(ed.tool == 6, "Reshape: shift, smoothen or distort lines (tap again for the sub-tools, size and strength)", { tap(6) }) { Icon(ReshapeIcon, null, tint = fg(6)) }
             Tip("Brush size and stabilization") {
                 Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { setPanel(if (panel == 2) 0 else 2) }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size((ed.brush.size.coerceIn(4f, 30f)).dp).clip(CircleShape).background(LightGrey))

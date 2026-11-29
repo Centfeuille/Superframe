@@ -185,7 +185,7 @@ Additional behavior:
 
 2.9 Keyboard support
 
-- Hardware keyboard support through "Keys.kt". Shortcuts are action-based and rebindable: `KeyAction` (enum, with app-default keys) -> `KeyBind(code, ctrl, shift)`; `KeyBindings` holds the active map, loads `keybinds.json` from the app files directory at editor start (no file = defaults; actions missing from the file get their defaults unless a saved key already uses the combination), `save` writes it, `resetToDefaults` deletes it. Settings > Keyboard shortcuts (`KeyboardShortcutsDialog`) edits a draft: tap a key to change it, + adds another, × removes one, Save stores and applies, Reset restores the app defaults immediately, leaving with unsaved edits asks first. A combination already used by another action is moved to the new action. Alt combinations cannot be bound. If a Shift combination has no binding of its own, Shift is ignored. New actions: Previous / Next keyframe (default Ctrl+Left / Ctrl+Right) jump between diamond keys on a Camera layer / Transformation folder, or between drawings on a drawing layer.
+- Hardware keyboard support through "Keys.kt". Shortcuts are action-based and rebindable: `KeyAction` (enum, with app-default keys) -> `KeyBind(code, ctrl, shift)`; `KeyBindings` holds the active map, loads `keybinds.json` from the app files directory at editor start (no file = defaults; actions missing from the file get their defaults unless a saved key already uses the combination), `save` writes it, `resetToDefaults` deletes it. Settings > Keyboard shows `KeyboardShortcutsPanel` directly (two columns, no separate dialog): tap a key to change it, + adds another, × removes one; every change is applied and stored at once, Reset to defaults restores the app defaults. A combination already used by another action is moved to the new action. Alt combinations cannot be bound. If a Shift combination has no binding of its own, Shift is ignored. New actions: Previous / Next keyframe (default Ctrl+Left / Ctrl+Right) jump between diamond keys on a Camera layer / Transformation folder, or between drawings on a drawing layer.
 - Editor root handles focus; text fields retain their own key handling.
 - Alt combinations are left to the system; Cmd behaves like Ctrl.
 - One-shot actions ignore auto-repeat.
@@ -873,3 +873,13 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - Anchor colors: six-stop spectrum, by rank among the line's numbers (`AnchorRanks`). The ghost line shows all its anchors with big outlined numbers; other ghost lines have no marks.
 - Color + palettes are one dialog (`ColorDialog` + `PaletteSection`). Minimal timeline (fullscreen top row = mode 1, current-layer timeline = mode 2): lip toggle at the bottom centre, ripple / zoom-to-brackets row also in mode 2, Reshape size + strength sliders in mode 1, tappable numbers open `NumberPadDialog`, `ed.miniTlH` is the top inset the canvas widgets clear.
 - A tool shortcut pressed again flips the sub-tool (`pickTool` in `Keys.kt`) and shows `ToolHint` at the top centre. Reshape has its own shortcut (R). Not compiled or run.
+
+## 2026-11-29 (11) — More settings (see CHANGELOG)
+- New `AppSettings` keys: `penButton`, `palmReject`, `haptics`, `tooltips`, `recoveryOn`, `recoveryIdleTenths`, `recoveryForceSec`, `uiScalePct`, `hiddenTools`, `defTimelineSelect`, `defRipple`, `defMergeRadius`, `defTipSens`, `tileBudgetMb`. Defaults equal the previous behaviour. Settings pages added: Defaults, Performance, Backup.
+- Pen side button and palm rejection live in the `pointerInteropFilter` / finger handler of `Canvas.kt`; `PenState`-based drawing is untouched. `AppHaptics.tick(view)` is the one haptics entry point.
+- `uiScalePct` overrides `LocalDensity` at the root; the canvas works in pixels, but check hit-test sizes given in dp if scale problems are reported.
+- Settings backup file: JSON with `format = inbetween-settings`, including calibration and the `keybinds` object. `lastCutId` is never imported.
+- The `Not built yet` list in the 2026-11-26 (2) entry is now: finger drawing, pen-button pan, light / dark theme, auto-hide panels, presets, number-entry choice. Not compiled or run.
+
+## 2026-11-29 (12) — Keyboard page inline (see CHANGELOG)
+- `KeyboardShortcutsDialog` no longer exists; `KeyboardShortcutsPanel(filesDir)` in `Keys.kt` is rendered by the Settings Keyboard page and saves each edit immediately. Not compiled or run.

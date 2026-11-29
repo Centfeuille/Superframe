@@ -1,3 +1,31 @@
+## 2026-11-29 (12) — Keyboard shortcuts shown directly in Settings, two columns
+- AI model: Claude
+- Category: Changed (no `.inb` or `keybinds.json` format change)
+- Request: show the keyboard shortcuts in Settings > Keyboard instead of behind a button, in two columns.
+- `Keys.kt`: new `KeyboardShortcutsPanel(filesDir)` replaces `KeyboardShortcutsDialog`. Groups (`KeyAction.group`) are split into two equal-weight columns by size, each group kept whole. Every edit (rebind, remove, add) is saved at once through `KeyBindings.save`; Reset to defaults is at the top. The unsaved-changes draft, Save button and Discard prompt are gone because nothing stays unsaved. The key capture dialog and `rebind` / `captureBind` / `bindLabel` are unchanged.
+- `SettingsUi.kt`: `KeyboardPage` (the button row) removed; the Keyboard page calls the panel; `SettingsDialog` lost its `onKeyboard` parameter. `MainActivity.kt`: `shortcutsOpen`, the old dialog call and its focus conditions removed (no other references existed).
+- Files: `Keys.kt`, `SettingsUi.kt`, `MainActivity.kt`, `WhatsNew.kt` (note 114), `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected infrastructure untouched.
+- Validation: reference search (no `shortcutsOpen` / `KeyboardShortcutsDialog` / `onKeyboard` left), bracket balance. NOT compiled, NOT run.
+- Follow-up on the tablet: two-column layout at the dialog width, rebinding with a hardware keyboard, that handleKey still sees the new bindings immediately, Reset, conflicts moving a key between actions.
+
+## 2026-11-29 (11) — More settings: pen button, palm rejection, haptics, tooltips switch, UI scale, hidden tools, defaults, tile memory, recovery tuning, backup
+- AI model: Claude
+- Category: Added (no `.inb` version change; `settings.json` gains optional keys, missing keys = previous behaviour)
+- Request: implement the recommended additional settings.
+- Pen (`Canvas.kt` pen `pointerInteropFilter`): `AppSettings.penButton` (0 nothing / 1 eraser / 2 eyedropper / 3 undo / 4 redo) reads `BUTTON_STYLUS_PRIMARY` at ACTION_DOWN of a stylus. Eraser / eyedropper pass tool 1 / 5 to `penDown` for that stroke; undo / redo run once and the rest of that touch is swallowed (`penBtnSwallow`). `AppSettings.palmReject`: the finger gesture handler returns early while the pen hovers or touches (`hover != null || penTouching`).
+- Feedback: `AppHaptics.kt` (new), gated by `AppSettings.haptics`; fired on scrub steps (`keyBump` effect) and pen-button undo / redo. `AppSettings.tooltips` gates the `Tip` popup in `Panels.kt`.
+- Appearance: `AppSettings.uiScalePct` (80..140) overrides `LocalDensity` at the root in `MainActivity.kt`; the slider applies on release.
+- Layout: `AppSettings.hiddenTools` bit mask hides tools 1..6 in `ToolPanel`; the Brush and the active tool are always shown. The fullscreen radial menu is unchanged.
+- Defaults: `defTimelineSelect`, `defRipple`, `defMergeRadius`, `defTipSens` are copied into `Editor` in `Editor.load`.
+- Performance: `tileBudgetMb` (0 = automatic) replaces `TileCache.floorBytes` after load.
+- Safety: `recoveryOn`, `recoveryIdleTenths`, `recoveryForceSec` replace the `IDLE_MS` / `FORCE_MS` constants in `Recovery.tick` (the constants remain as documentation of the defaults).
+- Backup: `AppSettings.exportJson` / `importJson` (settings + calibration + keybinds.json, `format = inbetween-settings`); `KeyBindings.reload`; Backup page uses the document picker.
+- Not built, on purpose: light / system theme (hard-coded dark colours such as `LightGrey` and `BG` would make a light theme unreadable; needs a colour audit first), finger drawing, pen-button pan, a playback reduced-quality mode, and persisting `WARP_FIT_EPS` (a tuned constant under the vector line rules).
+- Vector line rules: not involved (no geometry changes).
+- Files: `Settings.kt`, `SettingsUi.kt`, `AppHaptics.kt` (new), `Canvas.kt`, `Panels.kt`, `MainActivity.kt`, `Editor.kt`, `Keys.kt`, `Recovery.kt`, `WhatsNew.kt` (note 113), `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected infrastructure untouched.
+- Validation: source review and brace / reference checks only. NOT compiled, NOT run (no Kotlin compiler or Android SDK here).
+- Follow-up on the tablet: side button for each action (does the S Pen report `BUTTON_STYLUS_PRIMARY` at pen-down, and does hover with the button held still draw as normal?), palm rejection with a resting hand, UI scale at 80 % and 140 % (dialogs, canvas hit tests, gizmo handles), hidden tools while one is active, defaults after restart, tile memory override, recovery off / on, settings export, import and keyboard rebind after import.
+
 ## 2026-11-29 (10) — Ghost anchors shown, even anchor colors, keyframes, Color + palettes, tool shortcut cycling, minimal timeline
 - AI model: Claude
 - Category: Changed / Added / Removed (no `.inb` version change)

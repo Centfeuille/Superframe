@@ -233,12 +233,16 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
     var hoverLastPosition by remember { mutableStateOf<Offset?>(null) }
     var hoverDirection by remember { mutableStateOf<Offset?>(null) }
     var hoverDirectionAt by remember { mutableStateOf(0L) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    var penTouching by remember { mutableStateOf(false) } // the pen is in contact (used by palm rejection)
+    var penBtnSwallow by remember { mutableStateOf(false) } // a pen side-button press that was turned into a one-shot action (undo / redo): the rest of that touch is ignored
     var fovText by remember { mutableStateOf("90") }
     var focalText by remember { mutableStateOf("18") }
     var focalValue by remember { mutableFloatStateOf(18f) }
     val purple = MaterialTheme.colorScheme.primary
     LaunchedEffect(keyBump) {
         if (keyBump > 0) {
+            AppHaptics.tick(view)
             keyBumpAnim.snapTo(1f)
             keyBumpAnim.animateTo(0f, androidx.compose.animation.core.tween(220))
         }
@@ -2206,9 +2210,22 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                         hover = null; hoverLastPosition = null
                         true
                     }
-                    MotionEvent.ACTION_DOWN -> { penDown(input, if (tt == MotionEvent.TOOL_TYPE_ERASER) 1 else ed.tool); tick++; true }
-                    MotionEvent.ACTION_MOVE -> { penMove(input); true }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { penUp(input); true }
+                    MotionEvent.ACTION_DOWN -> {
+                        // Settings > Pen input > Side button: 0 nothing (default), 1 eraser, 2 eyedropper, 3 undo, 4 redo (while the button is held at pen-down)
+                        val btn = AppSettings.penButton != 0 && tt == MotionEvent.TOOL_TYPE_STYLUS && (input.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+                        penBtnSwallow = false; penTouching = true
+                        if (btn && AppSettings.penButton >= 3) {
+                            if (AppSettings.penButton == 3) cut.undo() else cut.redo()
+                            AppHaptics.tick(view)
+                            penBtnSwallow = true; tick++
+                        } else {
+                            val tool = if (tt == MotionEvent.TOOL_TYPE_ERASER) 1 else if (btn && AppSettings.penButton == 1) 1 else if (btn && AppSettings.penButton == 2) 5 else ed.tool
+                            penDown(input, tool); tick++
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> { if (!penBtnSwallow) penMove(input); true }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { penTouching = false; if (penBtnSwallow) penBtnSwallow = false else penUp(input); true }
                     else -> true
                 }
                 corrected?.recycle()
@@ -2240,6 +2257,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.type == PointerType.Stylus) return@awaitEachGesture
+                    if (AppSettings.palmReject && (hover != null || penTouching)) return@awaitEachGesture // Settings > Pen input: fingers are ignored while the pen is near or touching
                     fingerTouches = listOf(down.position)
                     resetCue = false
                     var resetArmed = false

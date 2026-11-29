@@ -99,12 +99,13 @@ object Recovery {
      * paused editing for IDLE_MS or the edits have been going on for FORCE_MS. Never while playing.
      */
     fun tick(root: File, c: Cut?, now: Long): Boolean {
+        if (!AppSettings.recoveryOn) return false // Settings > Safety: automatic recovery snapshots can be switched off
         if (c == null || c.playing || !isDirty(c)) { dirtySince = 0L; return false }
         if (c.id != lastId || c.edits != lastEdits) {
             lastId = c.id; lastEdits = c.edits; stableSince = now
             if (dirtySince == 0L) dirtySince = now
         }
-        if (now - stableSince < IDLE_MS && now - dirtySince < FORCE_MS) return false
+        if (now - stableSince < AppSettings.recoveryIdleTenths * 100L && now - dirtySince < AppSettings.recoveryForceSec * 1000L) return false
         dirtySince = 0L
         val ok = snapshot(root, c)
         if (!ok) stableSince = now + 15_000L // back off after a failed write instead of retrying every second

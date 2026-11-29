@@ -1141,6 +1141,7 @@ class Editor : ViewModel() {
         val t0 = android.os.SystemClock.elapsedRealtime()
         BrushAssets.init(dir); loadBrushes(dir); loadPalettes(dir)
         AppSettings.load(dir); timelineH = AppSettings.timelineHeightDp // Settings.kt: default timeline height; the other options are read where they act
+        timelineSelectMode = AppSettings.defTimelineSelect; rippleRetime = AppSettings.defRipple; vecMergeRadius = AppSettings.defMergeRadius; vecTipSens = AppSettings.defTipSens // Settings > Timeline / Vector defaults
         val t1 = android.os.SystemClock.elapsedRealtime()
         cuts.addAll(Store.load(dir, context))
         library.load(dir)

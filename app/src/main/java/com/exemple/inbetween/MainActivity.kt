@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 TileCache.floorBytes = (mi.totalMem / 12L).coerceIn(128L shl 20, 320L shl 20)
             }
             ed.load(filesDir, applicationContext)
+            if (AppSettings.tileBudgetMb > 0) TileCache.floorBytes = AppSettings.tileBudgetMb.toLong() shl 20 // Settings > Performance: manual tile memory floor (applies at start)
             editorDataLoaded = true
             CrashDiagnostics.log("INFO", "Saved editor data loaded")
         } catch (error: Exception) {
@@ -115,6 +116,10 @@ class MainActivity : ComponentActivity() {
             CrashDiagnostics.log("FATAL", "$startupError\n${error.stackTraceToString()}")
         }
         setContent {
+            // Settings > Appearance: UI scale (100 % = previous layout) overrides the density at the app root
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            val scaledDensity = androidx.compose.ui.unit.Density(baseDensity.density * AppSettings.uiScalePct / 100f, baseDensity.fontScale)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides (if (AppSettings.uiScalePct == 100) baseDensity else scaledDensity)) {
             MaterialTheme(
                 colorScheme = darkColorScheme(onSurface = LightGrey, onBackground = LightGrey, onSurfaceVariant = LightGrey),
                 typography = boldTypography()
@@ -136,6 +141,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -368,7 +374,6 @@ fun EditorScreen(ed: Editor, cut: Cut) {
     var optsDetail by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var penCalibrationOpen by remember { mutableStateOf(false) }
-    var shortcutsOpen by remember { mutableStateOf(false) }
     var exportOpen by remember { mutableStateOf(false) }
     // Settings > Layout: open every Cut with the panels hidden (the user can still leave fullscreen with the button / Back).
     LaunchedEffect(cut.id) { if (AppSettings.startFullscreen) ed.fullscreen = true }
@@ -383,8 +388,8 @@ fun EditorScreen(ed: Editor, cut: Cut) {
         )
     }
     LaunchedEffect(cut) { ed.resetView() }
-    LaunchedEffect(settingsOpen, shortcutsOpen, ed.cutDraft == null, exportOpen) {
-        if (!settingsOpen && !shortcutsOpen && ed.cutDraft == null && !exportOpen) runCatching { keyFocus.requestFocus() }
+    LaunchedEffect(settingsOpen, ed.cutDraft == null, exportOpen) {
+        if (!settingsOpen && ed.cutDraft == null && !exportOpen) runCatching { keyFocus.requestFocus() }
     }
     var fmt by remember { mutableIntStateOf(0) }        // 0 MP4, 1 GIF, 2 image
     var gifScale by remember { mutableFloatStateOf(0.5f) }
@@ -611,9 +616,8 @@ fun EditorScreen(ed: Editor, cut: Cut) {
         ) { if (shown == 1) OptionsPanel(ed, optsDetail) { optsDetail = it } else QuickPanel(ed) }
         if (ed.fullscreen) FullscreenRadialTools(ed) { p -> panel = p; if (p != 0) shown = p; if (p == 1) optsDetail = false }
     }
-    if (settingsOpen) SettingsDialog(onKeyboard = { settingsOpen = false; shortcutsOpen = true }, onCalibratePen = { settingsOpen = false; penCalibrationOpen = true }, onClose = { settingsOpen = false })
+    if (settingsOpen) SettingsDialog(onCalibratePen = { settingsOpen = false; penCalibrationOpen = true }, onClose = { settingsOpen = false })
     if (penCalibrationOpen) PenCalibrationDialog(onClose = { penCalibrationOpen = false })
-    if (shortcutsOpen) KeyboardShortcutsDialog(ctx.filesDir, onBack = { shortcutsOpen = false; settingsOpen = true }, onClose = { shortcutsOpen = false })
     if (exportOpen) AlertDialog(
         onDismissRequest = { exportOpen = false },
         title = { Text("Export ${cut.name}") },

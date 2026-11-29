@@ -116,6 +116,9 @@ object KeyBindings {
 
     init { use(DEFAULT_BINDS) }
 
+    /** Re-reads keybinds.json (after Settings > Backup > Import replaced it; no file = the defaults). */
+    fun reload(dir: File) { loaded = false; use(DEFAULT_BINDS); ensureLoaded(dir) }
+
     fun ensureLoaded(dir: File) {
         if (loaded) return
         loaded = true
@@ -398,81 +401,79 @@ fun handleKey(ed: Editor, cut: Cut, e: KeyEvent, act: KeyActions): Boolean {
 }
 
 /**
- * Settings > Keyboard shortcuts. Edits go to a draft; Save applies and stores them (keybinds.json), Reset restores the app defaults
- * immediately (and deletes the stored file). Leaving with unsaved edits asks first.
+ * Settings > Keyboard: the shortcut list shown directly on the page, in two columns (groups are split between the columns by size).
+ * Every change is applied and stored at once (keybinds.json), so there is no Save step; Reset restores the app defaults.
+ * Tap a key to change it, + adds another key, x removes one. A combination already used by another action moves to the new action.
  */
 @Composable
-fun KeyboardShortcutsDialog(filesDir: File, onBack: () -> Unit, onClose: () -> Unit) {
+fun KeyboardShortcutsPanel(filesDir: File) {
     val ctx = LocalContext.current
-    var draft by remember { mutableStateOf(KeyBindings.active) }
-    var version by remember { mutableIntStateOf(0) } // bumped by Save / Reset so "unsaved" is re-evaluated
+    var current by remember { mutableStateOf(KeyBindings.active) }
     var capture by remember { mutableStateOf<Pair<KeyAction, Int?>?>(null) } // action and key slot (null = add a key)
     var note by remember { mutableStateOf("") }
-    var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val unsaved = version >= 0 && draft != KeyBindings.active
-    fun leave(go: () -> Unit) { if (unsaved) pendingLeave = go else go() }
+    fun apply(map: Map<KeyAction, List<KeyBind>>) {
+        val ok = KeyBindings.save(filesDir, map)
+        current = KeyBindings.active
+        if (!ok) Toast.makeText(ctx, "Could not save the shortcuts", Toast.LENGTH_SHORT).show()
+    }
 
-    AlertDialog(
-        onDismissRequest = { leave(onClose) },
-        title = { Text("Keyboard shortcuts") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("For a USB or Bluetooth keyboard. Cmd works like Ctrl. Tap a key to change it, + adds another key, \u00d7 removes one. Save keeps your changes; Reset restores the app defaults.", fontSize = 12.sp, color = Color.Gray)
-                if (unsaved) Text("Unsaved changes", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                KeyAction.values().groupBy { it.group }.forEach { (title, actions) ->
-                    Text(title, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                    actions.forEach { a ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                            Text(a.label, Modifier.weight(1f).padding(top = 5.dp), fontSize = 13.sp)
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.width(150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val binds = draft[a] ?: emptyList()
-                                binds.forEachIndexed { i, b ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            bindLabel(b),
-                                            Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF34343C)).clickable { note = ""; capture = Pair(a, i) }.padding(horizontal = 8.dp, vertical = 5.dp),
-                                            fontSize = 12.sp
-                                        )
-                                        Icon(Icons.Filled.Close, null, Modifier.clickable {
-                                            note = ""
-                                            draft = LinkedHashMap(draft).also { it[a] = binds.filterIndexed { j, _ -> j != i } }
-                                        }.padding(4.dp).size(22.dp))
-                                    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("For a USB or Bluetooth keyboard. Cmd works like Ctrl. Changes are saved at once.", Modifier.weight(1f), fontSize = 12.sp, color = Color.Gray)
+        TextButton({
+            KeyBindings.resetToDefaults(filesDir)
+            current = KeyBindings.active; note = ""
+            Toast.makeText(ctx, "Shortcuts reset to the app defaults", Toast.LENGTH_SHORT).show()
+        }) { Text("Reset to defaults") }
+    }
+    if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+
+    // split the groups into two columns of about equal length (each group stays whole)
+    val groups = KeyAction.values().groupBy { it.group }.toList()
+    val total = groups.sumOf { it.second.size + 2 }
+    var run = 0
+    val left = ArrayList<Pair<String, List<KeyAction>>>(); val right = ArrayList<Pair<String, List<KeyAction>>>()
+    for (g in groups) { if (run < total / 2) left.add(g) else right.add(g); run += g.second.size + 2 }
+
+    @Composable
+    fun column(list: List<Pair<String, List<KeyAction>>>, mod: Modifier) {
+        Column(mod, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            list.forEach { (title, actions) ->
+                Text(title, Modifier.padding(top = 10.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                actions.forEach { a ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(a.label, Modifier.weight(1f).padding(top = 5.dp), fontSize = 13.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.width(140.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val binds = current[a] ?: emptyList()
+                            binds.forEachIndexed { i, b ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        bindLabel(b),
+                                        Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF34343C)).clickable { note = ""; capture = Pair(a, i) }.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        fontSize = 12.sp
+                                    )
+                                    Icon(Icons.Filled.Close, null, Modifier.clickable {
+                                        note = ""
+                                        apply(LinkedHashMap(current).also { it[a] = binds.filterIndexed { j, _ -> j != i } })
+                                    }.padding(4.dp).size(22.dp))
                                 }
-                                Text(
-                                    if (binds.isEmpty()) "Unbound \u00b7 tap to add" else "+",
-                                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { note = ""; capture = Pair(a, null) }.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    fontSize = 12.sp, color = Color.Gray
-                                )
                             }
+                            Text(
+                                if (binds.isEmpty()) "Unbound \u00b7 tap to add" else "+",
+                                Modifier.clip(RoundedCornerShape(6.dp)).clickable { note = ""; capture = Pair(a, null) }.padding(horizontal = 8.dp, vertical = 3.dp),
+                                fontSize = 12.sp, color = Color.Gray
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Row {
-                TextButton({
-                    KeyBindings.resetToDefaults(filesDir)
-                    draft = KeyBindings.active; version++; note = ""
-                    Toast.makeText(ctx, "Shortcuts reset to the app defaults", Toast.LENGTH_SHORT).show()
-                }) { Text("Reset") }
-                TextButton({
-                    val ok = KeyBindings.save(filesDir, draft)
-                    version++; note = ""
-                    Toast.makeText(ctx, if (ok) "Shortcuts saved" else "Could not save the shortcuts", Toast.LENGTH_SHORT).show()
-                }, enabled = unsaved) { Text("Save") }
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton({ leave(onBack) }) { Text("Back") }
-                TextButton({ leave(onClose) }) { Text("Close") }
-            }
         }
-    )
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+        column(left, Modifier.weight(1f))
+        column(right, Modifier.weight(1f))
+    }
 
     capture?.let { (action, slot) ->
         val focus = remember { FocusRequester() }
@@ -487,8 +488,8 @@ fun KeyboardShortcutsDialog(filesDir: File, onBack: () -> Unit, onClose: () -> U
                         if (ne.action != KeyEvent.ACTION_DOWN) return@onKeyEvent true
                         if (ne.isAltPressed) { note = "Alt combinations are reserved by the system"; return@onKeyEvent true }
                         val b = captureBind(ne) ?: return@onKeyEvent true // modifier alone: keep waiting
-                        val (map, taken) = rebind(draft, action, slot, b)
-                        draft = map
+                        val (map, taken) = rebind(current, action, slot, b)
+                        apply(map)
                         note = if (taken != null) "${bindLabel(b)} moved from \u201c${taken.label}\u201d to \u201c${action.label}\u201d" else ""
                         capture = null
                         true
@@ -498,16 +499,6 @@ fun KeyboardShortcutsDialog(filesDir: File, onBack: () -> Unit, onClose: () -> U
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             },
             confirmButton = { TextButton({ capture = null }) { Text("Cancel") } }
-        )
-    }
-
-    pendingLeave?.let { go ->
-        AlertDialog(
-            onDismissRequest = { pendingLeave = null },
-            title = { Text("Discard changes?") },
-            text = { Text("Your shortcut changes have not been saved.") },
-            confirmButton = { TextButton({ pendingLeave = null; go() }) { Text("Discard") } },
-            dismissButton = { TextButton({ pendingLeave = null }) { Text("Keep editing") } }
         )
     }
 }

@@ -38,6 +38,27 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            114, "2026-11-29", "Keyboard shortcuts in Settings",
+            listOf(
+                "Settings > Keyboard now shows all shortcuts directly on the page, in two columns. Tap a key to change it, + adds another, x removes one.",
+                "Changes are saved at once; there is no Save button any more. Reset to defaults is at the top of the page.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
+            113, "2026-11-29", "More settings",
+            listOf(
+                "Settings > Pen input: choose what the S Pen side button does while you touch down (eraser, eyedropper, undo or redo), and switch on palm rejection so fingers are ignored while the pen is near or touching the screen.",
+                "Settings > Appearance: interface scale (80 to 140 %), a switch for the button descriptions, and optional haptic feedback on scrub steps and pen-button actions.",
+                "Settings > Layout: hide tools you do not use from the tool panel (the Brush and the tool in use always stay).",
+                "Settings > Defaults: start with timeline selection mode or ripple retiming on, and pick your own Merge reach and anchor tip sensitivity.",
+                "Settings > Performance: set the tile memory yourself instead of the automatic amount (applies on the next start).",
+                "Settings > Safety: switch the automatic recovery snapshots off or change how soon they are written.",
+                "Settings > Backup: export or import your settings, pen calibration and keyboard shortcuts as one file.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             112, "2026-11-29", "Keyframes, color + palettes, tool shortcuts, minimal timeline",
             listOf(
                 "The ghost line shows all its anchor points again, with big, outlined numbers (also in the upper left window).",
