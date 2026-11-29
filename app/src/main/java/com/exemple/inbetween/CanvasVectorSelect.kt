@@ -273,7 +273,8 @@ internal fun CanvasCtx.vecXfApplyNow() {
 }
 
 internal fun CanvasCtx.vwpDown(x: VecXform, ev: MotionEvent, d: Offset) {
-    st.kind = 30; st.wpNode = -1; st.wpPin = null; st.wpNew = false; st.wpStart = null
+    // kind 34: Warp / Puppet on vector lines (30 is Reshape on the preview; sharing it sent every warp drag to the Reshape brush)
+    st.kind = 34; st.wpNode = -1; st.wpPin = null; st.wpNew = false; st.wpStart = null
     val sp = Offset(ev.x, ev.y); val pre = vToPre(x, d)
     val m = x.mesh ?: return
     if (x.mode == 1) {

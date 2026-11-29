@@ -244,7 +244,7 @@ internal fun CanvasCtx.penMove(ev: MotionEvent) {
             l.mediaX += delta.x; l.mediaY += delta.y; st.last = Offset(ev.x, ev.y)
         }
         5 -> { ed.xform?.let { x -> val t = d - st.last; x.mat.postTranslate(t.x, t.y); x.rev++; st.last = d }; ed.vecXf?.let { x -> val t = d - st.last; x.mat.postTranslate(t.x, t.y); x.rev++; st.last = d } }
-        30 -> vwpMove(d)
+        34 -> vwpMove(d)
         6 -> pend?.let { pend = minorFrom(it, d) }
         23 -> bez = bez?.let { bezSet(it, d) }
         9 -> { cut.layer?.cam?.let { camNudge(ed, cut, it, cut.time, d.x - st.last.x, d.y - st.last.y, 1f, 0f) }; st.last = d }
@@ -362,7 +362,7 @@ internal fun CanvasCtx.penUp(ev: MotionEvent) {
         }
         14 -> if (!st.farScr) exitReference()
         13 -> wpUp()
-        30 -> vwpUp()
+        34 -> vwpUp()
         12 -> if (st.moved) st.snap?.let { cut.pushStruct(it) }
         10 -> cut.layer?.persp?.let { p ->
             if (!st.moved) {
