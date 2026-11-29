@@ -400,6 +400,69 @@ internal fun CanvasCtx.gUp() {
     gz.h = H_NONE; gz.snap = null; gz.folder = null; gz.referenceInk = null; gz.referenceLayer = null; gz.referenceMatrix0 = null; tick++
 }
 
+// ---------- Trajectory line of the selected Camera layer / Transformation folder (see Trajectory.kt) ----------
+internal fun CanvasCtx.trajNow(): Trajectory? {
+    if (cut.playing || ed.cutDraft != null || ed.xform != null || ed.vecXf != null) return null
+    val cam = cut.layer?.takeIf { it.kind == 2 }?.cam
+    if (cam != null) return Trajectory.forCamera(cam, cut)
+    val f = folderSel ?: return null
+    return Trajectory.forFolder(f, cut, folderRectNow(f))
+}
+
+/** Pen down on a bezier handle or on the line: takes the gesture (kind 33). A tap selects the line / picks the segment, a drag on a selected line bends the segment. */
+internal fun CanvasCtx.trajDown(ev: MotionEvent): Boolean {
+    val tr = trajNow() ?: return false
+    if (!tr.hasPath) return false
+    val sp = Offset(ev.x, ev.y)
+    val slop = 28f
+    var seg = -1; var tf = 0f
+    if (ed.trajOn) for (s in 0 until tr.segmentCount) { // a bezier handle (the picked segment's, and every bent one) wins over the line
+        val bend = tr.bendOf(s)
+        if (s != ed.trajSeg && abs(bend.x) <= 0.05f && abs(bend.y) <= 0.05f) continue
+        val th = tr.handleTime(s) ?: continue
+        if ((toScr(tr.pos(th)) - sp).getDistance() <= slop * 1.3f) { seg = s; tf = th; break }
+    }
+    if (seg < 0) {
+        val n = tr.nearest(sp) { toScr(it) } ?: return false
+        if (n.third > slop) { if (ed.trajOn) { ed.trajOn = false; ed.trajSeg = -1 }; return false } // a pen-down elsewhere deselects the line and works as before
+        seg = n.first; tf = n.second
+    }
+    val e = tr.easedAt(seg, tf)
+    tg.seg = seg; tg.tf = tf; tg.pos = tr.pos(tf); tg.bend = tr.bendOf(seg)
+    tg.w = (2f * e * (1f - e)).coerceAtLeast(0.3f) // how much of the bend the grabbed point carries (0.5 at the handle)
+    tg.snap = cut.snap(); tg.changed = false
+    st.kind = 33
+    return true
+}
+
+internal fun CanvasCtx.trajMove(d: Offset) {
+    if (!st.farScr) return // still a tap
+    val tr = trajNow() ?: return
+    if (!ed.trajOn) {
+        // not selected: a drag that starts on a Camera path moves the camera exactly as before; the folder has its own handles
+        if (cut.layer?.kind == 2) {
+            st.kind = 9; st.snap = tg.snap; st.last = st.start
+            cut.layer?.cam?.let { camNudge(ed, cut, it, cut.time, d.x - st.last.x, d.y - st.last.y, 1f, 0f) }
+            st.last = d
+        } else st.kind = 0
+        return
+    }
+    val seg = tg.seg
+    if (seg !in 0 until tr.segmentCount || tr.typeOf(seg) == 0) return // a hold does not travel, so there is nothing to bend
+    tr.setBend(seg, tg.bend + (d - tg.pos) / tg.w) // the bend is measured from where the drag began, so it never drifts
+    tg.changed = true; ed.trajSeg = seg
+    tick++
+}
+
+internal fun CanvasCtx.trajUp() {
+    val tapped = !st.farScr
+    if (!ed.trajOn) { if (tapped) { ed.trajOn = true; ed.trajSeg = -1 }; tg.snap = null; return }
+    if (tg.changed) tg.snap?.let { cut.pushStruct(it) }
+    if (tg.changed || tapped) ed.trajSeg = tg.seg // a tap on a point of the selected line picks its segment: the handle shows, drag it (or the line) to bend
+    tg.snap = null; tg.changed = false
+    tick++
+}
+
 internal fun CanvasCtx.feedEv(ev: MotionEvent, s: Session) {
     for (h in 0 until ev.historySize) {
         val d = toDoc(ev.getHistoricalX(h), ev.getHistoricalY(h))

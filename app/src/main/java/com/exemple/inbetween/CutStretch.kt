@@ -27,7 +27,7 @@ fun stretchCutContent(cut: Cut, oldW: Int, oldH: Int, newW: Int, newH: Int) {
     val seen = java.util.Collections.newSetFromMap(IdentityHashMap<Any, Boolean>()) // drawings shared by linked cels are scaled once
     val frameRuns = IntArray(oldH * 3).also { for (y in 0 until oldH) { it[y * 3] = y; it[y * 3 + 1] = 0; it[y * 3 + 2] = oldW } } // (y, x0, x1) of the old frame
     val scale = floatArrayOf(sx, 0f, 0f, 0f, sy, 0f, 0f, 0f, 1f)
-    fun scaleKeys(keys: SnapshotStateList<CamKey>, f: Float) { for (i in keys.indices) { val k = keys[i]; keys[i] = CamKey(k.t, k.v * f, k.interp, k.ease) } }
+    fun scaleKeys(keys: SnapshotStateList<CamKey>, f: Float) { for (i in keys.indices) { val k = keys[i]; keys[i] = CamKey(k.t, k.v * f, k.interp, k.ease, k.bend * f) } }
     for (layer in cut.layers.toList()) {
         if (layer.isGroup) {
             if (layer.transformFolder) { scaleKeys(layer.transformX, sx); scaleKeys(layer.transformY, sy) }
@@ -128,12 +128,12 @@ fun shiftCutContent(cut: Cut, dx: Int, dy: Int, oldW: Int, oldH: Int, newW: Int,
     val fx = dx.toFloat(); val fy = dy.toFloat()
     val ex = oldW / 2f + fx - newW / 2f; val ey = oldH / 2f + fy - newH / 2f // old centre, carried along, minus the new centre
     val seen = java.util.Collections.newSetFromMap(IdentityHashMap<Any, Boolean>()) // drawings shared by linked cels are moved once
-    fun shiftKeys(keys: SnapshotStateList<CamKey>, f: Float) { for (i in keys.indices) { val k = keys[i]; keys[i] = CamKey(k.t, k.v + f, k.interp, k.ease) } }
+    fun shiftKeys(keys: SnapshotStateList<CamKey>, f: Float) { for (i in keys.indices) { val k = keys[i]; keys[i] = CamKey(k.t, k.v + f, k.interp, k.ease, k.bend) } }
     fun folderKeys(layer: Layer, keys: SnapshotStateList<CamKey>, xAxis: Boolean) {
         for (i in keys.indices) {
             val k = keys[i]; val tr = layer.transformAt(k.t)
             val r = gRot(Offset(ex, ey) * tr.scale, tr.rotation)
-            keys[i] = CamKey(k.t, k.v + (if (xAxis) ex - r.x else ey - r.y), k.interp, k.ease)
+            keys[i] = CamKey(k.t, k.v + (if (xAxis) ex - r.x else ey - r.y), k.interp, k.ease, k.bend)
         }
     }
     for (layer in cut.layers.toList()) {

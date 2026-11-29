@@ -170,6 +170,8 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         val vecJointsOn = vecPrevLayer != null && ed.tool == 2 && ed.vecDisplace // Displace on the preview: guide joints are shown and edited
         ed.vecXfBegin = { vecXfBeginNow() }; ed.vecXfApply = { vecXfApplyNow() }; ed.vecXfCancel = { vecXfCancelNow() }
         val vxNow = ed.vecXf
+        LaunchedEffect(cut.layerId) { ed.trajOn = false; ed.trajSeg = -1 } // the trajectory line belongs to the camera / folder it was picked on
+        LaunchedEffect(ed.tool, ed.vecMode) { if (ed.tool != 6 || ed.vecMode != 3) { vecRsPrev = null; vecRsCur = null; vecRsOrig.clear(); ed.vecReshapeLive = null } } // a Reshape stroke that never got its pen-up (another finger, a tool switch) must not keep the preview frozen
         LaunchedEffect(vxNow) { if (vxNow != null) snapshotFlow { vxNow.rev }.collect { vecXfRefresh() } }
         LaunchedEffect(cut.time, ed.tool, cut.layerId, vxNow) { if (vxNow != null && (ed.tool != 2 || vecXfCtx[0] != cut.time || vecXfCtx[1] != cut.layerId)) vecXfCancelNow() }
         val vecPreviewCfg = vecPrevLayer?.let { layer -> guideSourceFor(layer)?.first?.vecCfg }

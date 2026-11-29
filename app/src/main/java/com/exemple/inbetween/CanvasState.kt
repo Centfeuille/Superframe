@@ -79,6 +79,8 @@ internal class CanvasCtx(val ed: Editor, var cut: Cut) {
     var vecBrushPhase by mutableIntStateOf(0)
     var vecRsPrev by mutableStateOf<List<VectorStroke>?>(null)  // Reshape on the preview: the preview lines when the pen went down
     var vecRsCur by mutableStateOf<List<VectorStroke>?>(null)   // ... and as the brush has left them
+    val vecRsOrig = HashMap<String, ArrayList<VectorPoint>>()   // ... and, per line, the points it had when the pen went down plus every handle the brush added (at its original place), so the offsets are exact per point
+    val tg = TrajGesture()                                      // pen gesture on the Camera / folder trajectory line (Trajectory.kt)
     var vecAnchorSc by mutableStateOf<VecScope?>(null)          // Move anchor: the scope the picked anchor is in
     var vecAnchorPick by mutableStateOf<Long?>(null)            // ... its key (scope-wide stroke, point)
     var vecAnchorTo by mutableStateOf<Offset?>(null)            // ... where it will land on its line (drawn while dragging)

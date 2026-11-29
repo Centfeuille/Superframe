@@ -1047,6 +1047,8 @@ class Editor : ViewModel() {
     var vecPlaceAll by mutableStateOf(Aff.ID)           // the preview's manual transform (document plane); session only
     var vecPlaceLines by mutableStateOf<Map<String, Aff>>(emptyMap()) // extra transform of single preview lines (key = line id), applied after vecPlaceAll
     var vecPlaceSteps by mutableStateOf<List<PreviewWarp>>(emptyList()) // Transform / Warp / Puppet Warp steps made on the preview with the Selection tool, in order; session only
+    var trajOn by mutableStateOf(false)                  // Camera / Transformation folder: the trajectory line is selected (its widget bar shows); session only
+    var trajSeg by mutableIntStateOf(-1)                 // ... and the segment picked on it (index between two position keys; its bezier handle shows), -1 = none
     var vecXfBegin: () -> Unit = {}                      // start / apply / cancel the vector transform session: set by DrawingCanvas (they need its live-edit state)
     var vecXfApply: () -> Unit = {}
     var vecXfCancel: () -> Unit = {}

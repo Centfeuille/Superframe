@@ -2968,7 +2968,7 @@ object VectorBrush {
      * only when the brush touches a stretch of line with no control point inside its radius at all (otherwise there would be nothing to move); it is
      * placed on the drawn curve, nearest to the brush centre, so the line does not change shape by being given a handle.
      */
-    private fun ensureHandle(s: VectorStroke, cx: Float, cy: Float, r: Float): VectorStroke {
+    private fun ensureHandle(s: VectorStroke, cx: Float, cy: Float, r: Float, onInsert: ((Int, VectorPoint) -> Unit)? = null): VectorStroke {
         val src = s.points; val n = src.size
         if (n < 2 || n > 6000) return s
         for (p in src) if (hypot(p.x - cx, p.y - cy) < r) return s
@@ -2992,11 +2992,13 @@ object VectorBrush {
         val np = VectorPoint(tmp[0], tmp[1], a.pressure + (b.pressure - a.pressure) * bu, a.elevationOffset + (b.elevationOffset - a.elevationOffset) * bu)
         val out = ArrayList<VectorPoint>(n + 1)
         for (i in 0 until n) { out.add(src[i]); if (i == bi) out.add(np) }
+        onInsert?.invoke(bi + 1, np) // the caller can follow which points are new (Reshape on the interpolation preview records exact per-point offsets)
         return s.copy(points = out)
     }
 
     /** mode 1 Shift, 2 Smoothen, 3 Distort. (dx, dy) = pen movement since the last call, [phase] advances every call. Returns [strokes] itself when nothing changed. */
-    fun apply(strokes: List<VectorStroke>, mode: Int, cx: Float, cy: Float, r: Float, strength: Float, dx: Float, dy: Float, phase: Int): List<VectorStroke> {
+    fun apply(strokes: List<VectorStroke>, mode: Int, cx: Float, cy: Float, r: Float, strength: Float, dx: Float, dy: Float, phase: Int,
+              onInsert: ((String, Int, VectorPoint) -> Unit)? = null): List<VectorStroke> {
         if (r <= 0.5f || strength <= 0f) return strokes
         var any = false
         val out = strokes.map { s0 ->
@@ -3005,7 +3007,7 @@ object VectorBrush {
             if (!near && s0.points.size == 1) near = hypot(s0.points[0].x - cx, s0.points[0].y - cy) <= r
             if (!near && s0.isClosed && s0.points.size >= 3 && segDist(cx, cy, s0.points.last(), s0.points.first()) <= r) near = true
             if (!near) return@map s0
-            val s = if (mode == 1 && hypot(dx, dy) < 1e-4f) s0 else ensureHandle(s0, cx, cy, r)
+            val s = if (mode == 1 && hypot(dx, dy) < 1e-4f) s0 else ensureHandle(s0, cx, cy, r, if (onInsert == null) null else { at, np -> onInsert(s0.id, at, np) })
             val pts = s.points; val n = pts.size
             val closed = s.isClosed && n >= 3
             val w = FloatArray(n) { VectorEdit.falloff(hypot(pts[it].x - cx, pts[it].y - cy), r) }

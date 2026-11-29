@@ -217,8 +217,13 @@ internal fun CanvasCtx.vecRsStep(d: Offset) {
     vecBrushPhase++
     val picked = ed.vecPreSel
     val work = if (picked.isEmpty()) cur else cur.filter { it.id in picked }
-    val out = VectorBrush.apply(work, ed.reshapeMode + 1, d.x, d.y, ed.vecBrushRadius, ed.vecBrushStrength, delta.x, delta.y, vecBrushPhase)
-    if (out === work) return
+    val added = ArrayList<Triple<String, Int, VectorPoint>>() // handles the brush put on lines in this step (see VectorBrush.ensureHandle)
+    val out = VectorBrush.apply(work, ed.reshapeMode + 1, d.x, d.y, ed.vecBrushRadius, ed.vecBrushStrength, delta.x, delta.y, vecBrushPhase) { id, at, np -> added.add(Triple(id, at, np)) }
+    if (out === work) return // nothing was kept, so no handle was kept either
+    for ((id, at, np) in added) {
+        val pts = vecRsOrig.getOrPut(id) { ArrayList(vecRsPrev?.firstOrNull { it.id == id }?.points ?: emptyList()) }
+        if (at in 0..pts.size) pts.add(at, np)
+    }
     val byId = out.associateBy { it.id }
     val merged = if (picked.isEmpty()) out else cur.map { byId[it.id] ?: it }
     vecRsCur = merged
@@ -229,6 +234,7 @@ internal fun CanvasCtx.vecRsDown(d: Offset) {
     val prev = vecPreviewRef[0] ?: return
     if (prev.isEmpty()) return
     st.kind = 30; vecRsPrev = prev; vecRsCur = prev; vecBrushLast = d; vecBrushPhase = 0
+    vecRsOrig.clear()
     ed.vecReshapeLive = null
     if (ed.reshapeMode != 0) vecRsStep(d)
 }
@@ -236,13 +242,16 @@ internal fun CanvasCtx.vecRsDown(d: Offset) {
 internal fun CanvasCtx.vecRsUp() {
     val before = vecRsPrev; val after = vecRsCur
     vecRsPrev = null; vecRsCur = null; ed.vecReshapeLive = null
+    val origPts = HashMap<String, ArrayList<VectorPoint>>(vecRsOrig); vecRsOrig.clear()
     if (before == null || after == null || after === before) return
     val afterById = after.associateBy { it.id }
     val offs = HashMap<String, LineOffsets>()
     for (s0 in before) {
         val s1 = afterById[s0.id] ?: continue
         if (s1 === s0 || s1.points == s0.points) continue
-        offs[s0.id] = lineOffsetsBetween(s0, s1)
+        // every control point carries its own move (the brush only moves points and adds handles on the curve), so the line is not re-matched by arc length
+        val exact = origPts[s0.id]?.let { o -> lineOffsetsPoints(s0.copy(points = o), s1.points) } ?: lineOffsetsPoints(s0, s1.points)
+        offs[s0.id] = exact ?: lineOffsetsBetween(s0, s1)
     }
     if (offs.isEmpty()) return
     ed.vecPlaceSteps = ed.vecPlaceSteps + PreviewWarp(offs.keys.toSet(), null, ed.vecLockWeight, offs) // stays on its lines when the interpolation is dragged; Reset on the bar undoes it

@@ -2465,7 +2465,7 @@ private fun ChannelSegment(cut: Cut, keys: androidx.compose.runtime.snapshots.Sn
             .pointerInput(t0) {
                 detectTapGestures(onTap = {
                     val before = cut.snap()
-                    replace { k -> CamKey(k.t, k.v, when (k.interp) { 1 -> 2; 2 -> 3; 3 -> 4; 4 -> 0; else -> 1 }, k.ease) }
+                    replace { k -> CamKey(k.t, k.v, when (k.interp) { 1 -> 2; 2 -> 3; 3 -> 4; 4 -> 0; else -> 1 }, k.ease, k.bend) }
                     cut.pushStruct(before)
                 })
             }
@@ -2477,14 +2477,14 @@ private fun ChannelSegment(cut: Cut, keys: androidx.compose.runtime.snapshots.Sn
                         before = cut.snap(); acc = 0f
                         val k = keys.firstOrNull { it.t == t0 }
                         ease0 = k?.ease ?: 0.33f
-                        if (k != null && k.interp <= 1) replace { c -> CamKey(c.t, c.v, 2, c.ease) } // dragging a straight / held line turns it into a curve
+                        if (k != null && k.interp <= 1) replace { c -> CamKey(c.t, c.v, 2, c.ease, c.bend) } // dragging a straight / held line turns it into a curve
                     },
                     onDragEnd = { before?.let { cut.pushStruct(it) }; before = null },
                     onDragCancel = { before?.let { cut.pushStruct(it) }; before = null }
                 ) { c, dy ->
                     c.consume(); acc -= dy
                     val e = (ease0 + acc / 120.dp.toPx()).coerceIn(0f, 1f)
-                    replace { k -> CamKey(k.t, k.v, k.interp, e) }
+                    replace { k -> CamKey(k.t, k.v, k.interp, e, k.bend) }
                 }
             }
     ) {

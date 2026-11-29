@@ -38,6 +38,16 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            120, "2026-11-29", "Trajectory lines, Reshape and preview fixes",
+            listOf(
+                "Camera layers and Transformation folders show their path on the canvas: a dotted line from the original position to the centre now, coloured segments between position keys and a tick on every frame (even ticks = linear, bunched ticks = ease in / out). Tap the line to select it.",
+                "With the line selected a bar offers Hold, Linear, Ease in-out, Ease in, Ease out and Reset bezier. Tap a point of the line to pick its segment, then drag the round handle (or the line) to bend the trajectory. Bends are saved (V31 cuts, written only when a bend exists).",
+                "Selection, Warp / Puppet and Cut settings handles now draw a dotted line from the original centre to the current one.",
+                "Reshape on the interpolation preview records each point's own move, so dragging the interpolation afterwards no longer makes the line wobble. A stuck Reshape result can no longer hide a Transform / Warp session on the preview.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             119, "2026-11-29", "Housekeeping",
             listOf(
                 "The Cut rename dialog in the Cut browser now keeps the system bars hidden, like the other dialogs.",

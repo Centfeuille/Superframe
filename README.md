@@ -102,7 +102,7 @@ Source map: `PerformanceMetrics.kt` (data structures), `PerformanceProfiler.kt` 
 
 ## Native project format
 
-`.inb` is the native project format. The current build reads every earlier version (V1 to V30) and picks the version it writes from what the Cut actually contains. The application maintains backward-compatible readers when the format evolves; consult `PROJECT_MEMORY.md` and `CHANGELOG.md` for the version currently implemented and migration notes.
+`.inb` is the native project format. The current build reads every earlier version (V1 to V31) and picks the version it writes from what the Cut actually contains. The application maintains backward-compatible readers when the format evolves; consult `PROJECT_MEMORY.md` and `CHANGELOG.md` for the version currently implemented and migration notes.
 
 ## Contributing
 

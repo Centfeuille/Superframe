@@ -11,7 +11,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Cuts are compact binary (.inb). V30 stores brush dynamics and per-point stylus tilt; V29 stores vector anchor values as variable-length numbers (anchor numbers above 99); it is written only when a stroke needs it. V28 adds a "relative" flag to guide joints (offset from the unmoved line); V27 adds non-destructive interpolation guide joints; V26 adds Uniform timing flags (folder + attached layers); V25 adds vector point reference anchors; V24 adds vector layers (a layer flag, ink kind 5 strokes and per-keyframe interpolation settings); V23 adds the vanishing-point-vs-guide-line magnetism mode; V22 stores physical focal length directly; V21 adds adjustable curvilinear ray density; V20 adds per-guide 30-degree rotation snapping and camera FOV; V19 adds per-guide curvilinear strength; V18 adds independent perspective-guide controls; V17 adds selection-clipped strokes and warp meshes; V16 adds brush flow / cap, tip shape, texture controls and wet pressure, and embeds imported brush assets.
+ * Cuts are compact binary (.inb). V31 stores a trajectory bend on camera / Transformation folder keys (written only when a key has one); V30 stores brush dynamics and per-point stylus tilt; V29 stores vector anchor values as variable-length numbers (anchor numbers above 99); it is written only when a stroke needs it. V28 adds a "relative" flag to guide joints (offset from the unmoved line); V27 adds non-destructive interpolation guide joints; V26 adds Uniform timing flags (folder + attached layers); V25 adds vector point reference anchors; V24 adds vector layers (a layer flag, ink kind 5 strokes and per-keyframe interpolation settings); V23 adds the vanishing-point-vs-guide-line magnetism mode; V22 stores physical focal length directly; V21 adds adjustable curvilinear ray density; V20 adds per-guide 30-degree rotation snapping and camera FOV; V19 adds per-guide curvilinear strength; V18 adds independent perspective-guide controls; V17 adds selection-clipped strokes and warp meshes; V16 adds brush flow / cap, tip shape, texture controls and wet pressure, and embeds imported brush assets.
  * v2 (per-layer timing) and v1 (shared frames) are still read and converted.
  */
 object Store {
@@ -41,6 +41,7 @@ object Store {
     private const val V28 = 0x494E424C // V28: guide joints carry a "relative" flag (offset from the unmoved line instead of an absolute spot)
     private const val V29 = 0x494E424D // V29: vector anchor values are variable-length numbers instead of one byte (anchor numbers above 99 / 255). Written ONLY when a stroke needs it; has the V28 layout otherwise.
     private const val V30 = 0x494E424E // V30: pressure-roundness, tilt-rotation, spacing-jitter dynamics and per-point stylus tilt magnitude / azimuth.
+    private const val V31 = 0x494E424F // V31: every camera / Transformation folder key also stores its trajectory bezier bend (one float). Written ONLY when a key has a bend; has the V30 layout otherwise.
     private const val V17 = 0x494E4241 // V17: strokes drawn inside a selection store its runs; region warps (ink kind 4: runs + mesh vertices)
     private const val V16 = 0x494E4240 // V16: stroke flow / cap, tip shape, texture controls, wet pressure, and the imported stamps / textures the strokes use
     private const val V15 = 0x494E423F // V15: per-cel persistent-canvas flag and inbetween label
@@ -235,23 +236,26 @@ object Store {
     /** [embedMedia] false writes a media layer without its bytes (size 0): the reader then keeps the app-owned file:// copy. Same format, used by recovery snapshots. */
     fun write(c: Cut, out: OutputStream, embedMedia: Boolean = true) {
         val o = DataOutputStream(BufferedOutputStream(out))
-        val usesBrushDynamics = c.layers.any { l -> l.cels.any { cel -> cel.strokes.any { k -> k.kind == 0 && (k.b.pressureRoundness > 0f || k.b.tiltRotation > 0f || k.b.spacingJitter > 0f) } } }
-        // V29/V30 use the V28 layout: guide counts and the Uniform flags block are always present.
+        val usesBrushDynamics0 = c.layers.any { l -> l.cels.any { cel -> cel.strokes.any { k -> k.kind == 0 && (k.b.pressureRoundness > 0f || k.b.tiltRotation > 0f || k.b.spacingJitter > 0f) } } }
+        // V31: a camera / folder key with a trajectory bend. V31 has the V30 layout (dynamics block on raster strokes) plus one bend float per key.
+        val usesBend = c.layers.any { l -> (0..3).any { ci -> l.transformChan(ci).any { it.bend != 0f } || l.cam?.chan(ci)?.any { it.bend != 0f } == true } }
+        val usesBrushDynamics = usesBrushDynamics0 || usesBend // the V30 layout
+        // V29/V30/V31 use the V28 layout: guide counts and the Uniform flags block are always present.
         val usesUniform = usesBrushDynamics || c.layers.any { it.uniformTiming || it.uniformAttached }
         val wide = c.layers.any { l -> l.cels.any { cel -> cel.strokes.any { k -> k.kind == 5 && k.m?.let { m -> (4 until m.size step 2).any { m[it] > 255f } } == true } } }
         val usesGuides = usesBrushDynamics || wide || c.layers.any { l -> l.vector && l.cels.any { !it.vecCfg?.guideJoints.isNullOrEmpty() } }
-        o.writeInt(if (usesBrushDynamics) V30 else if (wide) V29 else if (usesGuides) V28 else if (usesUniform) V26 else V25); o.writeLong(c.id); o.writeUTF(c.name)
+        o.writeInt(if (usesBend) V31 else if (usesBrushDynamics) V30 else if (wide) V29 else if (usesGuides) V28 else if (usesUniform) V26 else V25); o.writeLong(c.id); o.writeUTF(c.name)
         o.writeInt(c.fps); o.writeInt(c.w); o.writeInt(c.h); o.writeInt(c.dpi)
         o.writeInt(c.layers.size)
         for (l in c.layers) {
             o.writeInt(l.id); o.writeUTF(l.name); o.writeBoolean(l.visible); o.writeBoolean(l.locked); o.writeFloat(l.opacity)
             o.writeBoolean(l.isGroup); o.writeInt(l.group); o.writeBoolean(l.collapsed)
             o.writeBoolean(l.transformFolder)
-            for (ci in 0..3) { val ch = l.transformChan(ci); o.writeInt(ch.size); for (k in ch) { o.writeInt(k.t); o.writeFloat(k.v); o.writeByte(k.interp); o.writeFloat(k.ease) } }
+            for (ci in 0..3) { val ch = l.transformChan(ci); o.writeInt(ch.size); for (k in ch) { o.writeInt(k.t); o.writeFloat(k.v); o.writeByte(k.interp); o.writeFloat(k.ease); if (usesBend) o.writeFloat(k.bend) } }
             o.writeByte(l.kind)
             l.cam?.let { c2 ->
                 o.writeInt(c2.w); o.writeInt(c2.h); o.writeBoolean(c2.lockW); o.writeBoolean(c2.lockH); o.writeBoolean(c2.lockA); o.writeFloat(c2.aspect)
-                for (ci in 0..3) { val ch = c2.chan(ci); o.writeInt(ch.size); for (k in ch) { o.writeInt(k.t); o.writeFloat(k.v); o.writeByte(k.interp); o.writeFloat(k.ease) } }
+                for (ci in 0..3) { val ch = c2.chan(ci); o.writeInt(ch.size); for (k in ch) { o.writeInt(k.t); o.writeFloat(k.v); o.writeByte(k.interp); o.writeFloat(k.ease); if (usesBend) o.writeFloat(k.bend) } }
             }
             l.persp?.let { p ->
                 o.writeFloat(p.horizon); o.writeFloat(p.center); o.writeInt(p.vps.size); for (pv in p.vps) { o.writeByte(pv.kind); o.writeFloat(pv.t) }
@@ -314,7 +318,7 @@ object Store {
 
     fun read(input: InputStream, newId: Long? = null, mediaRoot: File? = null, context: Context? = null): Cut {
         val i = DataInputStream(BufferedInputStream(input))
-        val v = when (i.readInt()) { V1 -> 1; V2 -> 2; V3 -> 3; V4 -> 4; V5 -> 5; V6 -> 6; V7 -> 7; V8 -> 8; V9 -> 9; V10 -> 10; V11 -> 11; V12 -> 12; V13 -> 13; V14 -> 14; V15 -> 15; V16 -> 16; V17 -> 17; V18 -> 18; V19 -> 19; V20 -> 20; V21 -> 21; V22 -> 22; V23 -> 23; V24 -> 24; V25 -> 25; V26 -> 26; V27 -> 27; V28 -> 28; V29 -> 29; V30 -> 30; else -> throw IllegalArgumentException("Not an Inbetween cut") }
+        val v = when (i.readInt()) { V1 -> 1; V2 -> 2; V3 -> 3; V4 -> 4; V5 -> 5; V6 -> 6; V7 -> 7; V8 -> 8; V9 -> 9; V10 -> 10; V11 -> 11; V12 -> 12; V13 -> 13; V14 -> 14; V15 -> 15; V16 -> 16; V17 -> 17; V18 -> 18; V19 -> 19; V20 -> 20; V21 -> 21; V22 -> 22; V23 -> 23; V24 -> 24; V25 -> 25; V26 -> 26; V27 -> 27; V28 -> 28; V29 -> 29; V30 -> 30; V31 -> 31; else -> throw IllegalArgumentException("Not an Inbetween cut") }
         val id = i.readLong()
         val c = Cut(i.readUTF(), i.readInt(), i.readInt(), i.readInt(), i.readInt(), newId ?: id)
         c.layers.clear()
@@ -325,7 +329,7 @@ object Store {
             if (v >= 6) {
                 tf = i.readBoolean()
                 if (v >= 8) {
-                    for (ci in 0..3) repeat(i.readInt()) { transformChannels[ci].add(CamKey(i.readInt(), i.readFloat(), i.readUnsignedByte(), i.readFloat())) }
+                    for (ci in 0..3) repeat(i.readInt()) { transformChannels[ci].add(CamKey(i.readInt(), i.readFloat(), i.readUnsignedByte(), i.readFloat(), if (v >= 31) i.readFloat() else 0f)) }
                 } else {
                     val legacy = ArrayList<TransformKey>()
                     repeat(i.readInt()) { val t = i.readInt(); val x = i.readFloat(); val y = i.readFloat(); val sc = i.readFloat(); val r = i.readFloat(); val interp = if (v >= 7) i.readUnsignedByte() else 1; val ease = if (v >= 7) i.readFloat() else 0.33f; legacy.add(TransformKey(t, x, y, sc, r, interp, ease)) }
@@ -338,7 +342,7 @@ object Store {
                     val cw = i.readInt(); val chh = i.readInt()
                     cam = Camera(cw, chh).also { c2 ->
                         c2.lockW = i.readBoolean(); c2.lockH = i.readBoolean(); c2.lockA = i.readBoolean(); c2.aspect = i.readFloat()
-                        for (ci in 0 until (if (v >= 5) 4 else 3)) { val ch = c2.chan(ci); repeat(i.readInt()) { ch.add(CamKey(i.readInt(), i.readFloat(), i.readUnsignedByte(), i.readFloat())) } }
+                        for (ci in 0 until (if (v >= 5) 4 else 3)) { val ch = c2.chan(ci); repeat(i.readInt()) { ch.add(CamKey(i.readInt(), i.readFloat(), i.readUnsignedByte(), i.readFloat(), if (v >= 31) i.readFloat() else 0f)) } }
                     }
                 }
                 if (kind == 3) pr = Persp(i.readFloat(), i.readFloat()).also { p ->

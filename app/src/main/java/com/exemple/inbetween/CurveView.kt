@@ -134,7 +134,7 @@ private fun shiftValues(layer: Layer, sel: List<KeySel>, delta: (Int) -> Float) 
         if (i < 0) continue
         val k = ch[i]
         val nv = k.v + delta(s.ch)
-        ch[i] = CamKey(k.t, if (s.ch == 2) nv.coerceIn(0.05f, 20f) else nv, k.interp, k.ease)
+        ch[i] = CamKey(k.t, if (s.ch == 2) nv.coerceIn(0.05f, 20f) else nv, k.interp, k.ease, k.bend)
     }
     bumpTimelineRevision()
 }

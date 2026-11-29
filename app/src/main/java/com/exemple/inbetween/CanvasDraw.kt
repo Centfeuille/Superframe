@@ -3,6 +3,7 @@
 package com.example.inbetween
 
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.Paint
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -250,7 +251,7 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
                     drawCircle(Color.Black.copy(alpha = 0.8f), 9f * px1, to, style = Stroke(1.2f * px1))
                 }
                 val vxp = ed.vecXf?.takeIf { it.onPreview }
-                val vecPreviewDraw = if (vxp != null && vxp.rev >= 0) vecDeform(vecXfPrev ?: vecPreview, vxp.sel, vxp.frozen(), ed.vecLockWeight, false) else (ed.vecReshapeLive ?: vecPreview) // a running session (or the Reshape brush) shows its result on the preview
+                val vecPreviewDraw = if (vxp != null && vxp.rev >= 0) vecDeform(vecXfPrev ?: vecPreview, vxp.sel, vxp.frozen(), ed.vecLockWeight, false) else (ed.vecReshapeLive?.takeIf { vecRsCur != null } ?: vecPreview) // a running session (or the Reshape brush while the pen is down) shows its result on the preview; a stale brush result never replaces it
                 // The interpolation preview is drawn in its natural colour (the previous / next keyframes are the onion-skin references, see below); a picked line gets an orange outline.
                 if (vecPreviewDraw.isNotEmpty()) {
                     drawIntoCanvas { cv -> val pt = android.graphics.Paint(); for (vs in vecPreviewDraw) VectorTessellator.draw(cv.nativeCanvas, vs, pt) }
@@ -431,6 +432,22 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
             gCtx().let { c ->
                 val box = if (c >= 0) gBox(c) else null
                 if (box != null && !((c == 0 && (ed.xform?.mode ?: 0) != 0) || (c == 7 && (ed.vecXf?.mode ?: 0) != 0))) drawGizmo(box.map { toScr(it) }, when (c) { 7 -> Color(0xFFFF9800); 1 -> Color(0xFFFFC107); 2 -> Color(0xFF8E7CFF); 3 -> Color(0xFF26C6DA); 4 -> Color(0xFFB56CFF); 6 -> Color(0xFF26C6DA); else -> Color(0xFF3B82F6) }, tint = c == 2)
+            }
+            // Dotted trace from the original position of the selection / frame to where its centre is now. Camera and Transformation folder also get their whole trajectory line
+            // (coloured segments, a tick on every frame, tap to select, drag to bend: see Trajectory.kt).
+            gCtx().let { c ->
+                fun mid(r: RectF) = Offset((r.left + r.right) / 2f, (r.top + r.bottom) / 2f)
+                val trace: Pair<Offset, Offset>? = when (c) {
+                    0 -> ed.xform?.let { x ->
+                        val r = RectF(x.lift.left.toFloat(), x.lift.top.toFloat(), (x.lift.left + x.lift.bmp.width).toFloat(), (x.lift.top + x.lift.bmp.height).toFloat())
+                        mid(r) to x.mat.mapOf(mid(r))
+                    }
+                    7 -> ed.vecXf?.let { x -> mid(x.rect) to x.mat.mapOf(mid(x.rect)) }
+                    3 -> ed.cutDraft?.let { dr -> Offset(cut.w / 2f, cut.h / 2f) to Offset((dr.w - 2f * dr.ox) / 2f, (dr.h - 2f * dr.oy) / 2f) }
+                    else -> null
+                }
+                if (trace != null) drawMoveTrace(toScr(trace.first), toScr(trace.second), 1.25f)
+                if (c == 1 || c == 2) trajNow()?.let { tr -> drawTrajectory(tr, { toScr(it) }, cut.time, ed.trajOn, ed.trajSeg, 1.25f) }
             }
             // Warp: the grid points; Puppet Warp: the pins (document space before the transform matrix -> screen)
             ed.xform?.takeIf { it.mode != 0 && !cut.playing }?.let { xw ->

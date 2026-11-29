@@ -686,6 +686,16 @@ fun EditorScreen(ed: Editor, cut: Cut) {
 @Composable
 private fun BoxScope.TransformBars(ed: Editor, cut: Cut) {
     if (cut.playing) return
+    // The trajectory line of the camera / folder is selected: its own bar (interpolation type, reset bezier) replaces the others
+    if (ed.trajOn) {
+        val trajCam = cut.layer?.takeIf { it.kind == 2 }?.cam
+        val trajFolder = cut.layers.firstOrNull { it.isGroup && it.id == cut.layerId && it.transformFolder }
+        val tr = if (trajCam != null) Trajectory.forCamera(trajCam, cut) else trajFolder?.let { Trajectory.forFolder(it, cut, android.graphics.RectF(0f, 0f, cut.w.toFloat(), cut.h.toFloat())) }
+        if (tr != null && tr.hasPath) {
+            TrajectoryBar(ed, cut, tr, Modifier.align(Alignment.TopCenter).padding(top = (56f + ed.miniTlH).dp))
+            return
+        }
+    }
     val camSel = cut.layer?.takeIf { it.kind == 2 }?.cam
     if (camSel != null) {
         val t = cut.time

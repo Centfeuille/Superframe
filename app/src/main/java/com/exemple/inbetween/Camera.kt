@@ -5,8 +5,16 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.*
 
-/** interp = how the segment starting at this key behaves: 0 hold, 1 linear, 2 curve (ease in-out), 3 smooth in, 4 smooth out. */
-class CamKey(val t: Int, val v: Float, val interp: Int = 1, val ease: Float = 0.33f)
+/**
+ * interp = how the segment starting at this key behaves: 0 hold, 1 linear, 2 curve (ease in-out), 3 smooth in, 4 smooth out.
+ * [bend] = the trajectory bezier of the segment starting at this key, in this channel's own units: the control point of a quadratic bezier is the straight
+ * line's midpoint plus [bend], so the value at eased position e (0..1) is the straight value plus 2 e (1 - e) [bend]. Only the x / y channels use it (a camera or a
+ * Transformation folder's path on the canvas); 0 = a straight path. Time spacing along the path is still decided by [interp] / [ease].
+ */
+class CamKey(val t: Int, val v: Float, val interp: Int = 1, val ease: Float = 0.33f, val bend: Float = 0f)
+
+/** The value of the segment [a] -> [b] at eased position [e]: the straight value plus the trajectory bezier's bend. */
+fun segValue(a: CamKey, b: CamKey, e: Float): Float = a.v + (b.v - a.v) * e + 2f * e * (1f - e) * a.bend
 
 fun easeFn(type: Int, u: Float, k: Float): Float {
     val p = 1f + 3f * k
@@ -28,7 +36,7 @@ fun evalChan(keys: List<CamKey>, t: Int, def: Float): Float {
     while (hi - lo > 1) { val mid = (lo + hi) ushr 1; if (keys[mid].t <= t) lo = mid else hi = mid }
     val a = keys[lo]; val b = keys[hi]
     val u = (t - a.t).toFloat() / (b.t - a.t)
-    return a.v + (b.v - a.v) * easeFn(a.interp, u, a.ease)
+    return segValue(a, b, easeFn(a.interp, u, a.ease))
 }
 
 /** Like [evalChan] at a fractional frame, so the curve editor can draw eased segments smoothly. */
@@ -40,12 +48,12 @@ fun evalChanF(keys: List<CamKey>, t: Float): Float {
     var lo = 0; var hi = n - 1
     while (hi - lo > 1) { val mid = (lo + hi) ushr 1; if (keys[mid].t <= t) lo = mid else hi = mid }
     val a = keys[lo]; val b = keys[hi]
-    return a.v + (b.v - a.v) * easeFn(a.interp, (t - a.t) / (b.t - a.t), a.ease)
+    return segValue(a, b, easeFn(a.interp, (t - a.t) / (b.t - a.t), a.ease))
 }
 
 fun setKey(keys: SnapshotStateList<CamKey>, t: Int, v: Float, interp: Int = 1, ease: Float = 0.33f) {
     val i = keys.indexOfFirst { it.t == t }
-    if (i >= 0) keys[i] = CamKey(t, v, keys[i].interp, keys[i].ease)
+    if (i >= 0) keys[i] = CamKey(t, v, keys[i].interp, keys[i].ease, keys[i].bend)
     else { val j = keys.indexOfFirst { it.t > t }; keys.add(if (j < 0) keys.size else j, CamKey(t, v, interp, ease)) }
     bumpTimelineRevision()
 }
@@ -491,7 +499,7 @@ fun camNudge(ed: Editor, cut: Cut, cam: Camera, t: Int, dx: Float, dy: Float, z:
 }
 
 fun applyInterp(cam: Camera, t: Int, type: Int, ease: Float) {
-    for (ch in listOf(cam.xs, cam.ys, cam.ss, cam.rs)) { val i = ch.indexOfLast { it.t <= t }; if (i >= 0) ch[i] = CamKey(ch[i].t, ch[i].v, type, ease) }
+    for (ch in listOf(cam.xs, cam.ys, cam.ss, cam.rs)) { val i = ch.indexOfLast { it.t <= t }; if (i >= 0) ch[i] = CamKey(ch[i].t, ch[i].v, type, ease, ch[i].bend) }
 }
 
 /** Bakes a decaying random shake into x / y keys over [t0, t0 + len]. axis: 0 both, 1 vertical only, 2 horizontal only. */
@@ -538,7 +546,7 @@ fun applyInterpSel(cut: Cut, sel: List<KeySel>, type: Int?, ease: Float) {
         for (ci in (if (s.ch < 0) 0..3 else s.ch..s.ch)) {
             val ch = l.keyChan(ci) ?: continue
             val i = ch.indexOfFirst { it.t == s.t }
-            if (i >= 0) ch[i] = CamKey(ch[i].t, ch[i].v, type ?: ch[i].interp, ease)
+            if (i >= 0) ch[i] = CamKey(ch[i].t, ch[i].v, type ?: ch[i].interp, ease, ch[i].bend)
         }
     }
 }
@@ -578,7 +586,7 @@ fun duplicateKeysSel(cut: Cut, sel: List<KeySel>, delta: Int? = null): List<KeyS
             for (key in source) {
                 val target = (key.t + offset).coerceAtLeast(0)
                 val existing = channel.indexOfFirst { it.t == target }
-                val copy = CamKey(target, key.v, key.interp, key.ease)
+                val copy = CamKey(target, key.v, key.interp, key.ease, key.bend)
                 if (existing >= 0) channel[existing] = copy
                 else {
                     val at = channel.indexOfFirst { it.t > target }
@@ -628,7 +636,7 @@ fun shakeSelected(cut: Cut, sel: List<KeySel>, strength: Float, density: Int, lo
             ts.forEachIndexed { i, tt ->
                 val v = base[i] + (rnd.nextFloat() * 2f - 1f) * strength
                 val k = ch.indexOfFirst { it.t == tt }
-                if (k >= 0) ch[k] = CamKey(tt, v, ch[k].interp, ch[k].ease) else setKey(ch, tt, v, 1, 0.33f)
+                if (k >= 0) ch[k] = CamKey(tt, v, ch[k].interp, ch[k].ease, ch[k].bend) else setKey(ch, tt, v, 1, 0.33f)
                 did = true
             }
         }
@@ -689,6 +697,6 @@ fun resetCamera(cut: Cut, cam: Camera, t: Int) {
 fun applyInterp(folder: Layer, t: Int, type: Int, ease: Float) {
     for (channel in folder.transformChannels()) {
         val i = channel.indexOfLast { it.t <= t }
-        if (i >= 0) { val k = channel[i]; channel[i] = CamKey(k.t, k.v, type, ease) }
+        if (i >= 0) { val k = channel[i]; channel[i] = CamKey(k.t, k.v, type, ease, k.bend) }
     }
 }

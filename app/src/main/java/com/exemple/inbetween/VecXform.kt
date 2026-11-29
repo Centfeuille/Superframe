@@ -234,6 +234,39 @@ fun lineOffsetsBetween(a: VectorStroke, b: VectorStroke): LineOffsets {
     return LineOffsets(u, dx, dy)
 }
 
+/**
+ * The displacement of line [orig] when its control points are moved to [moved] (same count, same order; point i of [moved] is point i of [orig] after the move).
+ * Unlike [lineOffsetsBetween] there is no matching by arc length, which is wrong as soon as a push changes the line's length (the points far from the push then
+ * got offsets too, and the line wobbled when the interpolation was dragged): each control point carries exactly its own move, and the dense samples between two control
+ * points get the linear blend of the two. Null when the point counts differ.
+ */
+fun lineOffsetsPoints(orig: VectorStroke, moved: List<VectorPoint>): LineOffsets? {
+    val src = orig.points
+    val n = src.size
+    if (n < 2 || moved.size != n) return null
+    val dense = densified(orig)
+    val u = arcFractions(dense)
+    val dx = FloatArray(dense.size); val dy = FloatArray(dense.size)
+    val closed = orig.isClosed && n > 2
+    val at = IntArray(n)
+    var c = 0
+    for (k in dense.indices) if (c < n && dense[k] === src[c]) { at[c] = k; c++ }
+    if (c != n) return null // the dense line does not carry the control points as expected: the caller falls back to lineOffsetsBetween
+    for (i in 0 until n) {
+        val k0 = at[i]
+        val k1 = if (i < n - 1) at[i + 1] else if (closed) dense.size else k0
+        val j = if (i < n - 1) i + 1 else 0
+        val x0 = moved[i].x - src[i].x; val y0 = moved[i].y - src[i].y
+        val x1 = moved[j].x - src[j].x; val y1 = moved[j].y - src[j].y
+        for (k in k0 until max(k1, k0 + 1)) {
+            val f = if (k1 > k0) (k - k0).toFloat() / (k1 - k0) else 0f
+            dx[k] = x0 + (x1 - x0) * f
+            dy[k] = y0 + (y1 - y0) * f
+        }
+    }
+    return LineOffsets(u, dx, dy)
+}
+
 /** Puts recorded offsets on line [s]: each point gets the offset recorded at the same fraction of the line's length. */
 private fun applyOffsets(s: VectorStroke, o: LineOffsets): VectorStroke {
     if (o.u.size < 2 || s.points.size < 2) return s

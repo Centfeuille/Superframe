@@ -42,6 +42,7 @@ internal fun CanvasCtx.penDown(ev: MotionEvent, tl: Int) {
         st.refOutside = gz.ctx == 5 && cut.layer?.let { it.kind == 5 && refInkAt(it, Offset(ev.x, ev.y)) == null } == true
         return
     }
+    if (trajDown(ev)) return // the Camera / folder trajectory line (or one of its bezier handles) is under the pen
     cut.layer?.let { rl -> if (rl.kind == 5 && rl.visible && !rl.locked && !cut.playing) { st.kind = 14; return } } // pen on empty space of a reference layer: a tap ends the edit
     if (ed.xform != null || ed.vecXf != null) { st.kind = 5; return }
     val bz = bez
@@ -201,6 +202,7 @@ internal fun CanvasCtx.penMove(ev: MotionEvent) {
         16 -> vecEditMove(ev, d)
         24 -> vecBrushStep(d)
         30 -> vecRsStep(d)
+        33 -> trajMove(d)
         31 -> vecAnchorMoveTo(d)
         25 -> { // vector eraser: every batched pen sample is kept (a fast stroke used to be reduced to one point per frame, so the erased path was a coarse polyline)
             val add = ArrayList<Offset>(ev.historySize + 1)
@@ -278,6 +280,7 @@ internal fun CanvasCtx.penUp(ev: MotionEvent) {
         16 -> cut.drawLayer?.let { vecEditUp(it, d) }
         24 -> vecBrushUp()
         30 -> vecRsUp()
+        33 -> trajUp()
         31 -> vecAnchorUp()
         25 -> cut.drawLayer?.let { vecEraseUp(it) }
         17 -> cut.drawLayer?.let { vecCutUp(it) }
