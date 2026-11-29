@@ -1182,12 +1182,6 @@ fun BoxScope.CameraOverlays(ed: Editor, cut: Cut) {
 
 private class DragSt(val c: Cel, val l: Layer, val mode: Int, val dx: Float) // 0 move, 1 left edge, 2 right edge, 3 shift whole layer
 private class LDrag(val l: Layer, val dy: Float, val pointerY: Float = 0f, val startScroll: Int = 0)
-/** One ruler number; only the number whose frame becomes / stops being current recomposes during playback. */
-@Composable
-private fun RulerNum(t: Int, cut: Cut) {
-    val on by remember(t) { derivedStateOf { t == cut.time } }
-    Text("${t + 1}", fontSize = 10.sp, color = if (on) MaterialTheme.colorScheme.primary else Color.Gray)
-}
 
 /** Current value of a Camera / Transformation channel; reads the playhead here so only this text recomposes while playing. */
 @Composable

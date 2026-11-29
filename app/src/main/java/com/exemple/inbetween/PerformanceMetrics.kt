@@ -44,7 +44,6 @@ class Histogram(private val bins: Int = 64) {
     @Synchronized fun add(ms: Float) { counts[ms.toInt().coerceIn(0, bins)]++ }
     @Synchronized fun clear() { counts.fill(0L) }
     @Synchronized fun copy(): LongArray = counts.copyOf()
-    fun binCount() = bins
 }
 
 /** One timestamped diagnostic event (performance-events.csv). */

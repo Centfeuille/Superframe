@@ -38,6 +38,14 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            119, "2026-11-29", "Housekeeping",
+            listOf(
+                "The Cut rename dialog in the Cut browser now keeps the system bars hidden, like the other dialogs.",
+                "Removed code that was no longer used (the old video surface, a few unused vector and camera helpers). Nothing else changes for you.",
+                "Not compiled or tested on a device yet."
+            )
+        ),
+        ReleaseNote(
             118, "2026-11-29", "Smoother large-brush rendering",
             listOf(
                 "Live brush samples are drained in batches instead of scheduling one worker task per sample.",

@@ -11,9 +11,16 @@
 - Pressure- and tilt-aware stylus drawing, with finger navigation and touch gestures.
 - Guided 5×5 S Pen calibration for global offset / rotation / scale / skew and position-dependent screen distortion.
 - Brush and eraser presets with built-in and imported tip shapes, pressure / tilt dynamics, stabilization, pressure curves and procedural painterly / printmaking textures.
-- Selection, transform, fill, magic wand, line and shape tools.
+- Selection, transform, fill, magic wand, line, shape, eyedropper and Reshape tools.
+- S Pen side-button actions (eraser, eyedropper, undo or redo) and optional palm rejection.
 - Unbounded drawing with optional bleed outside the Cut.
 - Grid, onion skinning and Out of Peg reference adjustments.
+
+### Vector layers
+
+- Resolution-independent line layers with pressure-aware strokes, point editing, a cutter, merge of line ends and closed or live fills.
+- Interpolation between keyframes: automatic pairing of lines, reference anchors, an interpolation drag with Fixed and Shift placement, guide joints, and curve editing in the timeline.
+- Reshape tool (Shift, Smoothen, Distort) and Pin Warp for moving, smoothing and bending existing lines.
 
 ### Animation timeline
 
@@ -30,14 +37,11 @@
 - Camera framing and perspective guides, including live pressure-aware brush magnetism, independently configurable horizon / perpendicular guides, curvilinear circular-ray families between neighbouring vanishing points, and camera-lens controls linking horizontal field of view to focal length (36 mm full-frame reference). Guide rotation and 30° snapping are independent toggles.
 - Reference images are guides, not drawing artwork, and are excluded from animation exports and project thumbnails.
 
-### Media timeline — planned
+### Media timeline
 
-The planned media workflow adds two time-based layer types:
-
-- **Audio layers:** bring audio clips onto the timeline for synchronized playback while working on an animation. MP4 export will provide an option to include the audio; disabling it will produce a silent MP4.
-- **Video layers:** bring video onto the timeline as a synchronized visual reference while editing. Video is reference material only: it is not drawing artwork, is not rendered into the animation canvas, and is not included in exports.
-
-These media-layer capabilities are planned and should not be assumed to be available in the current build until implemented and validated.
+- **Audio layers:** import audio clips onto the timeline for synchronized playback while animating. MP4 export has an option to include the visible audio layers as separate audio tracks.
+- **Video layers:** import video as a synchronized visual reference. Video is reference material only: it is drawn beneath the drawing layers, and it is not included in exports or project thumbnails.
+- Imported media is copied into the app's own storage and embedded in `.inb` projects.
 
 ### Import and export
 
@@ -48,7 +52,16 @@ These media-layer capabilities are planned and should not be assumed to be avail
 ### Hardware keyboard
 
 - Physical keyboard shortcuts for common editing actions.
-- Shortcuts can be customized in the app's keyboard settings.
+- Settings > Keyboard lists every shortcut directly, in two columns. Tap a key to change it; changes are saved at once and Reset restores the defaults.
+
+### Settings
+
+- **Layout:** left-handed layout, timeline height, start in fullscreen, and choosing which tools appear in the tool panel.
+- **Pen input and finger gestures:** pen calibration, side-button action, palm rejection and the touch gesture options with their timings.
+- **Appearance:** workspace colour, interface scale, button descriptions and optional haptic feedback.
+- **Defaults:** timeline selection mode, ripple retiming, vector Merge reach and anchor tip sensitivity at start-up.
+- **Performance and safety:** tile memory, automatic recovery snapshots and their timing, and confirmation before destructive actions.
+- **Backup:** export or import the settings, pen calibration and keyboard shortcuts as one file.
 
 ## Getting the app
 
@@ -66,27 +79,6 @@ The repository includes a workflow under `.github/workflows/` that builds an APK
 
 See [`RELEASE_SIGNING_SETUP.md`](RELEASE_SIGNING_SETUP.md) for the one-time signing-key setup and the required GitHub Actions secrets. **Keep the release keystore and its passwords private and backed up. Never commit them to the repository.**
 
-## Project files
-
-- `app/` — Android application source.
-- `AI_WORKING_AGREEMENT.md` — contributor and AI-assistance rules.
-- `PROJECT_MEMORY.md` — current architecture, feature inventory and technical constraints.
-- `CHANGELOG.md` — dated development history.
-- `RELEASE_SIGNING_SETUP.md` — release signing instructions.
-
-## Native project format
-
-`.inb` is the native project format. The application maintains backward-compatible readers when the format evolves; consult `PROJECT_MEMORY.md` and `CHANGELOG.md` for the version currently implemented and migration notes.
-
-## Contributing
-
-Before changing the project, read `AI_WORKING_AGREEMENT.md` and `PROJECT_MEMORY.md`, then inspect the relevant source and recent changelog entries. Preserve existing project compatibility, avoid unrelated refactoring, and report exactly what was changed and validated.
-
-## License
-
-No license is currently specified. All rights remain with the respective copyright holder unless and until a license is added to this repository.
-
-
 ## Performance profiler
 
 An opt-in profiler for finding stutter in drawing, audio, video and the GL compositor. It only observes: playback, rendering and project files are unchanged.
@@ -99,3 +91,23 @@ An opt-in profiler for finding stutter in drawing, audio, video and the GL compo
 - **Limits:** frame samples and GL samples are capped (36 000 rows each, about five minutes of 120 Hz frames); later frames still count in the aggregates. A recording stops itself after 60 minutes. Per-thread samples are capped at 16,000 rows. GPU time per frame needs Android 12. Frame metrics are UI-window frames; decoder-reported dropped frames and audio underruns come from Media3 and are reported separately, never merged.
 
 Source map: `PerformanceMetrics.kt` (data structures), `PerformanceProfiler.kt` (`Perf`: state, frame metrics, process sampler, hooks, export), `PerformanceHud.kt` (HUD, REC indicator), plus small hooks in `MediaSync.kt`, `GlLayers.kt`, `CrashDiagnostics.kt` and `MainActivity.kt`.
+
+## Project files
+
+- `app/` — Android application source.
+- `AI_WORKING_AGREEMENT.md` — contributor and AI-assistance rules.
+- `PROJECT_MEMORY.md` — current architecture, feature inventory and technical constraints.
+- `CHANGELOG.md` — dated development history.
+- `RELEASE_SIGNING_SETUP.md` — release signing instructions.
+
+## Native project format
+
+`.inb` is the native project format. The current build reads every earlier version (V1 to V30) and picks the version it writes from what the Cut actually contains. The application maintains backward-compatible readers when the format evolves; consult `PROJECT_MEMORY.md` and `CHANGELOG.md` for the version currently implemented and migration notes.
+
+## Contributing
+
+Before changing the project, read `AI_WORKING_AGREEMENT.md` and `PROJECT_MEMORY.md`, then inspect the relevant source and recent changelog entries. Preserve existing project compatibility, avoid unrelated refactoring, and report exactly what was changed and validated.
+
+## License
+
+No license is currently specified. All rights remain with the respective copyright holder unless and until a license is added to this repository.

@@ -173,12 +173,6 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
     var vecJointTapDel by remember { mutableStateOf(-1) }                    // guide joint gesture started on the already selected joint: a tap without drag deletes it (second tap)
     var vecDispTapDel by remember { mutableStateOf(-1) }                     // same for a Displace joint
     var vecJointDragged by remember { mutableStateOf(false) }                // a joint gesture has left the small joint tap slop (JOINT_TAP_SLOP_PX): it is a drag, not a tap
-    var vecPlHandle by remember { mutableIntStateOf(H_NONE) }                // interpolation drag, Shift: handle being dragged (move when none is hit)
-    var vecPlBox by remember { mutableStateOf<List<Offset>>(emptyList()) }   // its box at drag start (document space)
-    var vecPlD0 by remember { mutableStateOf(Offset.Zero) }
-    var vecPlBaseAll by remember { mutableStateOf(Aff.ID) }                  // the preview's transform at drag start
-    var vecPlBaseLines by remember { mutableStateOf<Map<String, Aff>>(emptyMap()) }
-    var vecPlIds by remember { mutableStateOf<Set<String>>(emptySet()) }     // lines the drag acts on (empty = the whole preview)
     var vecJointInv by remember { mutableStateOf(Aff.ID) }                   // guide joint drag: canvas -> joint space (undoes the preview's manual transform)
     val vecJointBaseRef = remember { arrayOfNulls<List<VectorStroke>>(1) }    // guide joint drag: the unmoved interpolation the joint's offset is measured from
     val vecPreviewRef = remember { arrayOfNulls<List<VectorStroke>>(1) }      // the interpolation preview as drawn (set while composing, read by gestures)
@@ -1476,50 +1470,6 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
     fun vecJointSpot(base: List<VectorStroke>?, g: VectorGuideJoint): Offset =
         if (g.rel) vecJointBaseAt(base, g)?.let { Offset(it.x + g.x, it.y + g.y) } ?: Offset(g.x, g.y) else Offset(g.x, g.y)
 
-    /** Interpolation drag: the lines Shift / Select work on: the picked preview lines, else the whole preview. */
-    fun vecPreTargets(): List<VectorStroke> {
-        val prev = vecPreviewRef[0] ?: return emptyList()
-        val picked = prev.filter { it.id in ed.vecPreSel }
-        return if (picked.isEmpty()) prev else picked
-    }
-
-    /** A transform box (document space) around [strokes]. */
-    fun vecPreBox(strokes: List<VectorStroke>): List<Offset>? {
-        var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
-        for (s in strokes) for (p in s.points) { x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y) }
-        return if (x0 > x1) null else rectBox(RectF(x0 - 4f, y0 - 4f, x1 + 4f, y1 + 4f))
-    }
-
-    /** Shift on: take hold of a handle of the preview's box (corners scale, sides stretch, outside the corners rotates, inside moves); a drag that hits no handle moves it. */
-    fun vecPlaceDown(ev: MotionEvent, d: Offset) {
-        val targets = vecPreTargets()
-        val box = vecPreBox(targets)
-        var h = H_MOVE
-        if (box != null) { val hh = hitHandle(box.map { toScr(it) }, Offset(ev.x, ev.y), 26f, 86f); if (hh != H_NONE) h = hh }
-        st.kind = 27; vecPlHandle = h; vecPlD0 = d
-        vecPlBox = box ?: rectBox(RectF(d.x - 1f, d.y - 1f, d.x + 1f, d.y + 1f))
-        vecPlBaseAll = ed.vecPlaceAll; vecPlBaseLines = ed.vecPlaceLines
-        vecPlIds = if (ed.vecPreSel.isNotEmpty() && targets.any { it.id in ed.vecPreSel }) targets.map { it.id }.toSet() else emptySet()
-    }
-
-    fun vecPlaceMove(d: Offset) {
-        if (!st.farScr) return
-        val op = gizmoOp(vecPlHandle, vecPlBox, vecPlD0, d, ed.xfLock)
-        val xm = op.m
-        if (vecPlHandle == H_ROT && ed.rotationSnap) { // rotation magnet: absolute 30-degree steps, like the other transforms
-            val values = FloatArray(9); xm.getValues(values)
-            val angle = Math.toDegrees(atan2(values[Matrix.MSKEW_Y], values[Matrix.MSCALE_X]).toDouble()).toFloat()
-            val center = (vecPlBox[0] + vecPlBox[2]) / 2f
-            xm.postRotate((angle / 30f).roundToInt() * 30f - angle, center.x, center.y)
-        }
-        if (vecPlIds.isEmpty()) {
-            // the whole preview: a line's own transform is kept as it is on screen (M o L o G = L' o (M o G) with L' = M o L o M^-1)
-            val inv = Matrix(); val ok = xm.invert(inv)
-            ed.vecPlaceAll = vecPlBaseAll.after(xm)
-            ed.vecPlaceLines = if (!ok) vecPlBaseLines else vecPlBaseLines.mapValues { (_, l) -> Aff.of(inv).then(l).after(xm) }
-        } else ed.vecPlaceLines = vecPlBaseLines + vecPlIds.associateWith { (vecPlBaseLines[it] ?: Aff.ID).after(xm) }
-    }
-
     /** Select on: a tap picks the preview line under the pen, a dragged rectangle picks every line it touches; Add / Erase (Shift / Alt keys) work as in the selection tool. A tap on nothing clears. */
     fun vecPreSelectUp(ev: MotionEvent, d: Offset) {
         val prev = vecPreviewRef[0] ?: emptyList()
@@ -1895,7 +1845,6 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
             17 -> vecCutPath = vecCutPath + d
             18 -> vecXfMove(d)
             22 -> ed.setDragT((vecDragT0 + (ev.x - vecDragX0) / (260f * vecCtx.resources.displayMetrics.density)).coerceIn(0f, 1f)) // only the picked preview lines when there are any
-            27 -> vecPlaceMove(d)
             29 -> preSel = listOf(st.start, Offset(d.x, st.start.y), d, Offset(st.start.x, d.y))
             28 -> if (vecDispTapDel < 0 || jointDragNow(ev)) { val j = ed.vecDisplaceJoints; val at = ed.vecDisplaceSelected; if (at in j.indices) ed.vecDisplaceJoints = j.toMutableList().also { it[at] = it[at].copy(x = d.x, y = d.y) } }
             26 -> if (vecJointTapDel < 0 || jointDragNow(ev)) cut.drawLayer?.let { layer -> guideSourceFor(layer)?.first?.let { source ->

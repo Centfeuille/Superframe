@@ -1545,17 +1545,6 @@ object VectorInterpolation {
         return out.sortedBy { it.first }
     }
 
-    /** Same line: strokes with the same id. */
-    fun pairSame(a: List<VectorStroke>, b: List<VectorStroke>): List<Pair<Int, Int>> {
-        val used = BooleanArray(b.size)
-        val out = ArrayList<Pair<Int, Int>>()
-        for (i in a.indices) {
-            val j = b.indices.firstOrNull { !used[it] && b[it].id == a[i].id } ?: continue
-            used[j] = true; out.add(i to j)
-        }
-        return out
-    }
-
     /**
      * Automatic pairing, no mode to choose: (1) strokes that carry the same anchor colour are partners (the most shared colours first),
      * (2) strokes with the same id, (3) what is left is matched by position, overlap and drawing order. A stroke that still has no partner
@@ -1637,8 +1626,6 @@ object VectorInterpolation {
         val paired = pairs.map { it.second }.toSet()
         return if (keepRest) b.mapIndexedNotNull { j, st -> if (j in paired) moved[j] else st } else paired.sorted().mapNotNull { moved[it] }
     }
-    fun interpolateSelected(a: List<VectorStroke>, b: List<VectorStroke>, sel: Set<Int>, mode: InterpolationMode, t: Float, keepRest: Boolean): List<VectorStroke> =
-        interpolateChosen(a, b, sel.filter { it in b.indices }.toSet().takeIf { it.isNotEmpty() }, mode, t, keepRest)
 
     /**
      * The new content of the middle frame [m] (three frames): the chosen lines of [b] (null = all lines) are replaced by the interpolation with their partners in [a]; the other lines of [m]
@@ -1741,8 +1728,6 @@ fun displaceStrokeWarped(stroke: VectorStroke, joints: List<VectorGuideJoint>, o
     })
     return Warped(moved, FloatArray(pts.size) { (lengths[it] / total).coerceIn(0f, 1f) })
 }
-
-fun displaceStroke(stroke: VectorStroke, joints: List<VectorGuideJoint>, only: Set<Int>?): VectorStroke = displaceStrokeWarped(stroke, joints, only).stroke
 
 /** The selection warped by displace joints, with the arc positions of every warped line's points (see [Warped]); lines without joints or not selected come back unchanged with no arcs. */
 fun displaceSelectionWarped(strokes: List<VectorStroke>, selected: Set<Long>, joints: List<VectorGuideJoint>, wholeLines: Boolean): List<Warped> {
@@ -2211,16 +2196,6 @@ fun vecDragRefs(layer: Layer, ed: Editor, time: Int): VecDragRefs? {
         }
         else -> null
     }
-}
-
-/** Ids of the lines that have a selected point, over the whole selection scope (they identify the same lines in other keyframes). */
-fun vecSelectedLineIds(cut: Cut, ed: Editor): Set<String> {
-    if (ed.vecSel.isEmpty()) return emptySet()
-    val sc = vecScope(cut, ed.refAll) ?: return emptySet()
-    if (!sc.sameCels(ed.vecSelCels)) return emptySet()
-    val out = HashSet<String>()
-    for (c in sc.cels.indices) for (k in sc.localKeys(ed.vecSel, c)) sc.perCel[c].getOrNull(vecKeyStroke(k))?.let { out.add(it.id) }
-    return out
 }
 
 /**

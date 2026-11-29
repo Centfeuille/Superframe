@@ -1,3 +1,18 @@
+## 2026-11-29 (17) — Code health cleanup: unused code removed, README and PROJECT_MEMORY refreshed
+- AI model: Claude
+- Category: Cleanup / documentation (no `.inb` change, no intended behaviour change)
+- Request: after the code health inspection, delete the unused functions and update the README (applied on the large-brush-performance ZIP).
+- Deleted (each checked: the name occurred only at its definition in all sources and docs): `GlVideoSurface.kt` (`GlVideoSurfaceView`, unused since the 2026-11-10 Media3 TextureView path), `RulerNum` (Panels.kt), `pairSame`, `interpolateSelected`, `displaceStroke`, `vecSelectedLineIds` (Vector.kt), `distanceToAxis`, `projectToGuide`, `setFov` (Camera.kt; the KDoc above `setFocalLength` stays), `resetSettings`, `resetReferencePoses` (Editor.kt), `binCount` (PerformanceMetrics.kt), `vecPlaceDown` (Canvas.kt).
+- Orphaned by that, removed in a second pass: `vecPreTargets`, `vecPreBox`, `vecPlaceMove`, the `27 ->` branch in `penMove` and the six `vecPl*` state variables. Pen kind 27 was only ever set by `vecPlaceDown`, which was never called, so none of this was reachable before either. `Editor.vecPlaceAll` / `vecPlaceLines` are therefore only reset, never set to a non-identity value; their readers are left in place for a later change.
+- `CutBrowser.kt`: removed the explicit `androidx.compose.material3.AlertDialog` import. The rename dialog now resolves to the package-level immersive `AlertDialog` (same parameters), as `ImmersiveDialog.kt` requires.
+- `README.md`: media layers described as implemented (they were "planned"); new Vector layers and Settings sections; keyboard text updated for the inline Settings > Keyboard page; `.inb` reader range V1 to V30; Performance profiler section moved above Project files.
+- `PROJECT_MEMORY.md`: corrected the stale "writer V22 / V23" statements in §2.1 and §5, the `RulerNum` and `GlVideoSurface.kt` mentions, and added a 2026-11-29 (17) entry.
+- `WhatsNew.kt`: release note 119.
+- Left on purpose: unused properties `Editor.shakeSel` / `shakeLen` / `shakeAxis` and constants `ANCHOR_COLORS` / `ANCHOR_NAMES`; splitting the roughly 3,000-line `DrawingCanvas` composable (needs its own approved refactor).
+- Files: `GlVideoSurface.kt` (deleted), `Vector.kt`, `Canvas.kt`, `Camera.kt`, `Editor.kt`, `Panels.kt`, `PerformanceMetrics.kt`, `CutBrowser.kt`, `WhatsNew.kt`, `README.md`, `PROJECT_MEMORY.md`, `CHANGELOG.md`. Protected Gradle, workflow, manifest and signing files untouched.
+- Validation: name-reference searches before and after each deletion (a second pass found nothing further unreferenced), delimiter balance of every edited Kotlin file, full diff review against the uploaded ZIP. NOT compiled, NOT run (no Kotlin compiler or Android SDK here). A compile error from a missed reference is the main risk; the next CI log is the check.
+- Follow-up: confirm the build is green; check that the Interpolation drag bar (Fixed, Shift, Select, Joints) behaves as before, and that the Cut browser rename dialog no longer shows the system bars.
+
 ## 2026-11-29 (16) — Large-brush live stamping and incremental GPU tile uploads
 - AI model: GPT-6
 - Category: Performance optimization (no `.inb` format or brush appearance / sampling change intended)

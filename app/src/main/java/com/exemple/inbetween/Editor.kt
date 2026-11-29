@@ -306,7 +306,6 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
     fun changeAspect(a: Float) { if (lockA || a < 0.1f || (lockW && lockH)) return; if (lockW) h = (w / a).roundToInt().coerceAtLeast(16) else w = (h * a).roundToInt().coerceAtLeast(16) }
     fun changeDpi(v: Int) { if (!lockDpi) dpi = v.coerceIn(1, 1200) }
     fun changeFps(v: Int) { if (!lockFps) fps = v.coerceIn(1, 120) }
-    fun resetSettings() { if (!lockW) w = orig[0]; if (!lockH) h = orig[1]; if (!lockDpi) dpi = orig[2]; if (!lockFps) fps = orig[3]; aspect = w / h.toFloat() }
 
     // ----- undo / redo: strokes AND every timeline change, in order -----
     fun snap() = Snap(layers.map { l ->
@@ -1111,7 +1110,6 @@ class Editor : ViewModel() {
     fun referencePose(cel: Cel?) = (if (cel == null) null else referencePoses[cel]) ?: ReferencePose()
     fun setReferencePose(cel: Cel?, pose: ReferencePose) { if (cel != null) referencePoses[cel] = pose }
     fun resetReferencePose(cel: Cel?) { if (cel != null) referencePoses.remove(cel) }
-    fun resetReferencePoses(cut: Cut) { cut.layers.forEach { l -> l.cels.forEach { referencePoses.remove(it) } } }
     var cutDraft by mutableStateOf<CutDraft?>(null) // Cut settings panel open (pending values); null = closed
     var hintText by mutableStateOf("")                 // the indicator at the top centre of the canvas (sub-tool changed with its shortcut): text and a counter that restarts its fade-out
     var hintStamp by mutableIntStateOf(0)

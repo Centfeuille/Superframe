@@ -151,7 +151,6 @@ class Persp(horizon: Float, center: Float) {
     fun axisNormal(kind: Int): Offset { val d = axisDir(kind); return Offset(-d.y, d.x) }
     private fun baseCoordinate(kind: Int) = if (kind == 0) center else horizon
     fun coordinate(kind: Int, point: Offset): Float { val d = axisDir(kind); val q = point - origin; return baseCoordinate(kind) + q.x * d.x + q.y * d.y }
-    fun distanceToAxis(kind: Int, point: Offset): Float { val n = axisNormal(kind); val q = point - origin; return kotlin.math.abs(q.x * n.x + q.y * n.y) }
     fun pos(v: Vp): Offset = origin + axisDir(v.kind) * (v.t - baseCoordinate(v.kind))
     fun snapshot() = PerspSnapshot(
         PerspGuideSnapshot(horizonGuide.rotation, horizonGuide.rotationUnlocked, horizonGuide.rotationSnap30, horizonGuide.lockVpDistance, horizonGuide.curvilinear, horizonGuide.curvatureStrength, horizonGuide.curvilinearRayCount),
@@ -169,7 +168,6 @@ class Persp(horizon: Float, center: Float) {
      * optical centre fixed, and scale every vanishing-point offset from that centre by fNew/fOld.
      * Longer lenses therefore push VPs farther away; shorter lenses pull them inward.
      */
-    fun setFov(degrees: Float) = setFocalLength(focalLengthForFov(degrees))
     fun setFocalLength(mm: Float) {
         val next = mm.coerceIn(1.57f, 500f)
         val previous = focalLengthMm.coerceAtLeast(0.001f)
@@ -309,11 +307,6 @@ class Persp(horizon: Float, center: Float) {
         val d = axisDir(kind); val q = point - origin
         val projected = origin + d * (q.x * d.x + q.y * d.y)
         return (projected - point).getDistance()
-    }
-
-    fun projectToGuide(kind: Int, anchor: Offset, point: Offset): Offset {
-        val d = axisDir(kind); val q = point - anchor
-        return anchor + d * (q.x * d.x + q.y * d.y)
     }
 
     /** Project onto an infinite line defined by an actual guide or vanishing point. */
