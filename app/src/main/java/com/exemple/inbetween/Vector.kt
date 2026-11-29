@@ -150,6 +150,8 @@ data class VectorStroke(
     /** End point variation 0..0.5 (Line filtering): each end of an open line is moved along the line by a random amount of up to this fraction of its length (shorter or longer), a different one on every keyframe ([endSeed]). Applied only when the outline is drawn; the points are untouched. Interpolated in-betweens carry none. */
     val endVar: Float = 0f, val endSeed: Int = 0
 ) {
+    /** The Ink this line was last encoded to ([toInk]): an unchanged line keeps the same Ink, so its parsed form ([Ink.vecStroke]) survives edits of the other lines. */
+    @Volatile @JvmField var inkCache: Ink? = null
     fun hasInk() = inkCurve > 0.001f || inkLight > 0.001f || taperIn > 0.001f || taperOut > 0.001f || inkIrr > 0.001f
     fun hasStyle() = hasInk() || aaSoft > 0.001f || joinSharp > 0.001f || endVar > 0.001f || fill != 0 || hardness < 0.999f || texId != 0 || texImg != 0 || tipShape != 0 || roundness < 0.999f || tipAngle != 0f || tipFollow
     fun tipActive() = tipShape == 1 || tipShape == 2 || roundness < 0.99f
@@ -228,6 +230,7 @@ private val VECTOR_BRUSH = Brush("vector")
 // ---------- Ink <-> VectorStroke ----------
 
 fun VectorStroke.toInk(): Ink {
+    inkCache?.let { return it }
     val p = FloatArray(points.size * 4)
     points.forEachIndexed { i, pt -> p[i * 4] = pt.x; p[i * 4 + 1] = pt.y; p[i * 4 + 2] = pt.pressure; p[i * 4 + 3] = pt.elevationOffset }
     val m = ArrayList<Float>(3 + 2 * points.size)
@@ -236,12 +239,15 @@ fun VectorStroke.toInk(): Ink {
     points.forEachIndexed { i, pt -> if (pt.auto && pt.anchor > 0) { m.add((AUTO_FLAG_OFFSET + i).toFloat()); m.add(1f) } } // automatic anchors: AUTO_FLAG_OFFSET + point index
     points.forEachIndexed { i, pt -> if (pt.endpoint && pt.anchor > 0) { m.add((ENDPOINT_FLAG_OFFSET + i).toFloat()); m.add(1f) }; pt.endpointAliases.forEach { r -> if (r in 1..ANCHOR_MAX) { m.add((ENDPOINT_ALIAS_OFFSET + i).toFloat()); m.add(r.toFloat()) } } } // structural endpoint identities, including aliases carried through a join
     points.forEachIndexed { i, pt -> if (pt.junction > 0) { m.add((JUNCTION_OFFSET + i).toFloat()); m.add(pt.junction.toFloat()) } } // junction links: JUNCTION_OFFSET + point index, junction number
-    return Ink(p, color, VECTOR_BRUSH, 5, null, m.toFloatArray(), (if (hasStyle()) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed|$hardness|$texId|$texAmt|$texScale|${if (texInvert) 1 else 0}|$texImg|$tipShape|$roundness|$tipAngle|${if (tipFollow) 1 else 0}|$fill|$fillGap|$fillGrow|${if (fillAcross) 1 else 0}|$fillSeedX|$fillSeedY|$inkCurve|$inkLight|$inkAngle|$taperIn|$taperOut|$inkIrr|$inkIrrScale|$aaSoft|$joinSharp|$endVar|$endSeed"
+    val ink = Ink(p, color, VECTOR_BRUSH, 5, null, m.toFloatArray(), (if (hasStyle()) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed|$hardness|$texId|$texAmt|$texScale|${if (texInvert) 1 else 0}|$texImg|$tipShape|$roundness|$tipAngle|${if (tipFollow) 1 else 0}|$fill|$fillGap|$fillGrow|${if (fillAcross) 1 else 0}|$fillSeedX|$fillSeedY|$inkCurve|$inkLight|$inkAngle|$taperIn|$taperOut|$inkIrr|$inkIrrScale|$aaSoft|$joinSharp|$endVar|$endSeed"
         else if (wobble > 0.01f) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed" else if (aa < 0.999f) "$id|$brushId|$aa" else "$id|$brushId").toByteArray(Charsets.UTF_8))
+    inkCache = ink
+    return ink
 }
 
 fun Ink.toVectorStroke(): VectorStroke? {
     if (kind != 5) return null
+    vecStroke?.let { return it }
     val n = p.size / 4
     val pts = ArrayList<VectorPoint>(n)
     for (i in 0 until n) pts.add(VectorPoint(p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]))
@@ -270,12 +276,14 @@ fun Ink.toVectorStroke(): VectorStroke? {
         }
         k += 2
     }
-    return VectorStroke(sid, pts, color, mm.getOrElse(0) { 4f }, bid, mm.getOrElse(1) { 0f } > 0.5f, mm.getOrElse(2) { 1f }, saa, swb, swsc, swseed,
+    val built = VectorStroke(sid, pts, color, mm.getOrElse(0) { 4f }, bid, mm.getOrElse(1) { 0f } > 0.5f, mm.getOrElse(2) { 1f }, saa, swb, swsc, swseed,
         hardness = pf(5, 1f).coerceIn(0f, 1f), texId = pi(6).coerceIn(0, TEXTURE_NAMES.size - 1), texAmt = pf(7, 0.7f).coerceIn(0f, 1f), texScale = pf(8, 1f).coerceIn(0.25f, 4f),
         texInvert = pi(9) == 1, texImg = pi(10), tipShape = pi(11).coerceIn(0, TIP_NAMES.size - 1), roundness = pf(12, 1f).coerceIn(0.1f, 1f), tipAngle = pf(13, 0f), tipFollow = pi(14) == 1,
         fill = pi(15).coerceIn(0, 2), fillGap = pi(16), fillGrow = pi(17), fillAcross = pi(18) == 1, fillSeedX = pf(19, 0f), fillSeedY = pf(20, 0f),
         inkCurve = pf(21, 0f).coerceIn(0f, 1f), inkLight = pf(22, 0f).coerceIn(0f, 1f), inkAngle = pf(23, 315f), taperIn = pf(24, 0f).coerceIn(0f, 0.5f), taperOut = pf(25, 0f).coerceIn(0f, 0.5f),
         inkIrr = pf(26, 0f).coerceIn(0f, 3f), inkIrrScale = pf(27, 40f).coerceIn(0.5f, 400f), aaSoft = pf(28, 0f).coerceIn(0f, 4f), joinSharp = pf(29, 0f).coerceIn(0f, 1f), endVar = pf(30, 0f).coerceIn(0f, 0.5f), endSeed = pi(31))
+    vecStroke = built
+    return built
 }
 
 fun Cel.vectorStrokes(): List<VectorStroke> = strokes.mapNotNull { it.toVectorStroke() }
@@ -1063,6 +1071,12 @@ object VectorEdit {
 
     private fun weights(strokes: List<VectorStroke>, selected: Set<Long>, radius: Float): Array<FloatArray> {
         val sel = selected.mapNotNull { k -> strokes.getOrNull(vecKeyStroke(k))?.points?.getOrNull(vecKeyPoint(k)) }
+        // Every unselected point used to be measured against every selected one on each drag step (points x selected). The falloff is 0 beyond [radius], so with a
+        // grid of cell size [radius] a point only needs the 3 x 3 cells around it: same result, a fraction of the work for a big selection.
+        val grid = if (radius > 0f && sel.size > 8) HashMap<Long, ArrayList<VectorPoint>>() else null
+        fun cell(v: Float): Int = Math.floor((v / radius).toDouble()).toInt()
+        fun cellKey(cx: Int, cy: Int): Long = (cx.toLong() shl 32) xor (cy.toLong() and 0xFFFFFFFFL)
+        if (grid != null) for (q in sel) grid.getOrPut(cellKey(cell(q.x), cell(q.y))) { ArrayList() }.add(q)
         return Array(strokes.size) { si ->
             FloatArray(strokes[si].points.size) { pi ->
                 if (selected.contains(vecKey(si, pi))) 1f
@@ -1070,7 +1084,12 @@ object VectorEdit {
                 else {
                     val p = strokes[si].points[pi]
                     var w = 0f
-                    for (q in sel) { val f = falloff(hypot(p.x - q.x, p.y - q.y), radius); if (f > w) w = f }
+                    if (grid != null) {
+                        val cx = cell(p.x); val cy = cell(p.y)
+                        for (ox in -1..1) for (oy in -1..1) grid[cellKey(cx + ox, cy + oy)]?.let { list ->
+                            for (q in list) { val f = falloff(hypot(p.x - q.x, p.y - q.y), radius); if (f > w) w = f }
+                        }
+                    } else for (q in sel) { val f = falloff(hypot(p.x - q.x, p.y - q.y), radius); if (f > w) w = f }
                     w
                 }
             }

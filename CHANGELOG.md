@@ -1,3 +1,15 @@
+## 2026-11-29 (21) — Vector lines at scale: investigation + parse / encode memo + grid for soft-selection weights
+- AI model: Claude
+- Category: Performance (behaviour unchanged)
+- Request: vector lines get slow in numbers; investigate an optimizing path.
+- Method: static reading only (no profiler capture, no device, nothing measured). Findings in order of expected impact:
+  1. Every vector line is stored as an `Ink` (kind 5) with a text header and float arrays; `Ink.toVectorStroke()` parsed it (string split, `toFloatOrNull` per field, `copy` per flagged point) on EVERY call and `VectorStroke.toInk()` re-encoded it on every cel edit. 48 call sites (`cel.vectorStrokes()`) run on hover / selection / pen-up / erase / interpolation preview / tile rebuild, each for ALL lines of the cel, and an edit re-encoded all lines so nothing could be reused. Cost grows with (lines per cel) x (number of such calls).
+  2. `VectorEdit.weights` (soft-selection drag): every unselected point was measured against every selected point on every drag step: points x selected.
+  3. Not changed, candidates: `VectorGaps.find` (selection tool; pairwise bounding boxes O(L^2) then segment pairs, and it silently returns nothing above 20 000 points, so very dense drawings lose the shimmer) could use a grid and run off the UI thread; `VectorEdit.hitPoint` / `pointsInPolygon` are linear per event (fine, a grid would only matter for tens of thousands of points); `TileSet.stampStroke` tessellates (`VectorTessellator.path`: Catmull-Rom densify, ink weight, wobble) on every tile rebuild, so a rebuild after eviction costs N tessellations: a small identity-keyed LRU of outline `Path`s would remove that but needs a memory cap, left out; tile building is serial under the set lock.
+- Changes: `Ink.vecStroke` caches the parsed line (an Ink is never edited in place; nothing in the code mutates `Ink.p` / `m` / `data` of kind 5); `VectorStroke.inkCache` makes `toInk()` return the same `Ink` for the same unchanged line object, so the parsed form survives edits of OTHER lines (a `copy()` is a new object and encodes afresh); a line with a blank id used to get a new random id on every parse and now keeps one. `VectorEdit.weights` uses a grid of cell size = radius over the selected points (falloff is 0 beyond the radius), same result.
+- Risk to watch: the same `Ink` instance can now sit in two cel lists (a line copied by reference); `Cel.strokes.indexOf / remove(ink)` in `Editor.kt` (stroke undo) are identity based, so the same instance twice in ONE list would remove the first match. Not seen in the code.
+- Files: `Engine.kt`, `Vector.kt`, `WhatsNew.kt` (note 122), `CHANGELOG.md`, `PROJECT_MEMORY.md`. Not compiled, not run.
+
 ## 2026-11-29 (20) — Lazy cut loading, playback buffering, UI-thread lock fixes
 - AI model: Claude
 - Category: Performance / stability

@@ -9,7 +9,10 @@ import kotlin.math.*
 /** kind 0 = stroke (runs = the selection it was drawn inside, if any), 1 = fill, 2 = region transform, 3 = external reference image path + matrix m, 4 = region warp (runs + m = [cols, rows, mesh vertices...]). */
 class Ink(val p: FloatArray, val color: Int, val b: Brush, val kind: Int = 0, val runs: IntArray? = null, val m: FloatArray? = null, val data: ByteArray? = null,
           /** Seed of the dab jitter (scatter, size, rotation, opacity): stored with the stroke so it is drawn the same every time it is rebuilt. */
-          val seed: Int = 0, val tilts: FloatArray? = null, val orientations: FloatArray? = null)
+          val seed: Int = 0, val tilts: FloatArray? = null, val orientations: FloatArray? = null) {
+    /** Parsed form of a vector line (kind 5), kept by [toVectorStroke] so a line that did not change is parsed once, not on every hover, selection, commit and rebuild. An Ink is never edited in place. */
+    @Volatile @JvmField var vecStroke: VectorStroke? = null
+}
 
 /** A fresh jitter seed for a new stroke of brush [b] (0 when the brush has no dab jitter). */
 fun newInkSeed(b: Brush): Int = if (b.scatter > 0f || b.sizeJitter > 0f || b.angleJitter > 0f || b.opacityJitter > 0f || b.spacingJitter > 0f) java.util.Random().nextInt() else 0

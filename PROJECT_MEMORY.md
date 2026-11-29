@@ -938,3 +938,6 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - `Editor.cuts` holds STUBS at startup (`Cut.stub`, header + `.meta` only). Open a cut with `Editor.openCut`, never `ed.open = c` for a list entry. Never save / pack / render a stub (`Store.save` throws). Sidecars next to each `.inb`: `cut_<id>.meta` ("layers frames"), `cut_<id>.thumb.png`.
 - `TileSet.sync` holds the set lock for a whole rebuild: UI-thread code must not call anything `synchronized` on a TileSet (`bytes`, `forEachTile`, `tileBounds`...) for a set that may be building; use `approxBytes`, `building`, `count`. `TileCache.trim` must skip `building` sets.
 - Playback: `MainActivity` clock = pre-roll -> run -> re-buffer; look-ahead by `CelCache.prefetchWindow` (window-aware, 60 % of the tile budget).
+
+## 2026-11-29 (21) — Vector parse / encode memo (see CHANGELOG)
+- `Ink.vecStroke` (parsed cache) and `VectorStroke.inkCache` (encoded cache) make `toVectorStroke()` / `toInk()` cheap for unchanged lines. Never edit an `Ink`'s arrays or a `VectorStroke`'s point list in place; always `copy()`. `VectorEdit.weights` uses a grid. Open candidates: `VectorGaps` (grid, off the UI thread, no 20 000-point cut-off), outline `Path` LRU in `TileSet.stampStroke`.

@@ -38,6 +38,14 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            122, "2026-11-29", "Faster with many vector lines",
+            listOf(
+                "Lines that did not change are no longer re-read and re-encoded every time you hover, select, draw, erase or undo, which was the main cost of dense vector drawings.",
+                "Dragging a large selection of points with soft falloff does far less work per step.",
+                "Not compiled or measured on a device yet."
+            )
+        ),
+        ReleaseNote(
             121, "2026-11-29", "Faster start and steadier playback",
             listOf(
                 "The app no longer reads every cut when it starts: the cut list is built from small headers and cached thumbnails, and a cut is read only when you open it (the list shows “Opening the cut…”). Heavy cuts no longer stall the start or trigger “not responding”.",
