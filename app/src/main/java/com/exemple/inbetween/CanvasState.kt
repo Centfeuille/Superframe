@@ -130,6 +130,11 @@ internal class CanvasCtx(val ed: Editor, var cut: Cut) {
     val textPaint = Paint().apply { color = 0xFFFFFFFF.toInt(); textSize = 38f; isFakeBoldText = true; setShadowLayer(5f, 0f, 0f, 0xFF000000.toInt()) }
     val red = PorterDuffColorFilter(0xFFE53935.toInt(), PorterDuff.Mode.SRC_IN)
     val green = PorterDuffColorFilter(0xFF43A047.toInt(), PorterDuff.Mode.SRC_IN)
+    private var onionPrevF: PorterDuffColorFilter? = null; private var onionPrevC = 0
+    private var onionNextF: PorterDuffColorFilter? = null; private var onionNextC = 0
+    /** Color filters for the onion skin tints chosen in the onion options (rebuilt only when the color changes). */
+    fun onionPrevFilter(c: Int): PorterDuffColorFilter { var f = onionPrevF; if (f == null || onionPrevC != c) { f = PorterDuffColorFilter(c or (0xFF shl 24), PorterDuff.Mode.SRC_IN); onionPrevF = f; onionPrevC = c }; return f }
+    fun onionNextFilter(c: Int): PorterDuffColorFilter { var f = onionNextF; if (f == null || onionNextC != c) { f = PorterDuffColorFilter(c or (0xFF shl 24), PorterDuff.Mode.SRC_IN); onionNextF = f; onionNextC = c }; return f }
     // Onion skin strength. Any frame change counts as scrubbing; ~0.22 s without a change ends the scrub.
     //  neither option: always 1 | "Turn off when scrubbing": 0 while scrubbing, 1 once it stops
     //  "Fade out": 1 while scrubbing, fades to 0 over 0.5 s once it stops | both: 0 while scrubbing, then 1 and fades to 0

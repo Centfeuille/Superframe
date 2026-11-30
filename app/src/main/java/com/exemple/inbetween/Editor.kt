@@ -1045,6 +1045,9 @@ class Editor : ViewModel() {
     var onionPrevious by mutableIntStateOf(1)
     var onionFollowing by mutableIntStateOf(1)
     var onionAllLayers by mutableStateOf(true) // show neighbouring drawings from every visible drawing layer
+    var onionPrevColor by mutableIntStateOf(0xFFE53935.toInt()) // tint of the previous drawings (session state, default red)
+    var onionNextColor by mutableIntStateOf(0xFF43A047.toInt()) // tint of the following drawings (session state, default green)
+    var onionOpacity by mutableFloatStateOf(77f / 255f)         // opacity of the nearest onion drawing; farther ones fade by 0.68 each (default = the old fixed 77 / 255)
     var outOfPeg by mutableStateOf(false)             // non-destructive onion-reference alignment mode
     // ----- vector layers (session state) -----
     var vecMode by mutableIntStateOf(0)                 // 0 draw, 2 cutter, 3 interpolation drag, 4 guided interpolation joints

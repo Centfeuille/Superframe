@@ -78,6 +78,8 @@ class TileSet {
     @Volatile var version = TileCache.nextVersion()
     /** A set being drawn into live (stroke or selection transform) must not be evicted or rebuilt. */
     @Volatile var pinned = false
+    /** The cel this set drew was replaced by an edit and is kept only for undo: [TileCache] evicts such sets before the ones that are on screen or are neighbours (see [TileCache.markCold]). */
+    @Volatile var cold = false
     /** While a stroke is drawn into this set: remembers the previous pixels of every tile the stroke touches (see StrokeBackup). */
     @Volatile var recorder: StrokeBackup? = null
     fun noteWrite(t: Tile) { recorder?.saveBefore(t) }
@@ -330,6 +332,36 @@ class TileSet {
     }
 
     /**
+     * Removes the tiles that hold no pixel: a live edit leaves the tiles a line moved out of (and tiles it passed over) allocated, 1 MB each, until the cel is
+     * rebuilt. Returns how many were removed. A tile with any pixel is left after reading its first non-empty row.
+     */
+    fun dropBlankTiles(): Int = synchronized(this) {
+        var n = 0
+        if (!building) {
+            val row = IntArray(TileCache.T)
+            val it = tiles.entries.iterator()
+            while (it.hasNext()) {
+                val b = it.next().value.bmp
+                var blank = true
+                var y = 0
+                while (blank && y < b.height) { b.getPixels(row, 0, b.width, 0, y, b.width, 1); for (v in row) if (v != 0) { blank = false; break }; y++ }
+                if (blank) { it.remove(); n++ }
+            }
+            if (n > 0) { TileCache.total.addAndGet(-n.toLong() * TileCache.TILE_BYTES); version = TileCache.nextVersion() } // the version change also makes the GPU layer drop the tiles
+        }
+        n
+    }
+
+    /** [clear] for a private set that is never drawn by the UI (the base set of a live edit): the bitmaps are freed now instead of when the garbage collector gets to them. */
+    fun release() {
+        synchronized(this) {
+            TileCache.total.addAndGet(-tiles.size.toLong() * TileCache.TILE_BYTES)
+            for (t in tiles.values) t.bmp.recycle()
+            tiles.clear(); count = 0
+        }
+    }
+
+    /**
      * Copies the pixels of [src] into this (empty) set when [src] is complete for [n] strokes: a fresh cel that shows the same strokes does not have to
      * replay them. False (and nothing copied) when [src] is being built or does not hold exactly [n] strokes.
      */
@@ -529,6 +561,7 @@ object TileCache {
     fun get(list: SnapshotStateList<Ink>): TileSet {
         val s = synchronized(this) {
             val x = map[Id(list)] ?: TileSet().also { map[Id(list)] = it }
+            x.cold = false
             trim(x)
             x
         }
@@ -548,7 +581,7 @@ object TileCache {
      * replayed, or is being built, is skipped. Scrubbing used to wait here for a full replay (up to ~57 s for a 50-stroke cel in the report).
      */
     fun getForDraw(list: SnapshotStateList<Ink>): TileSet? {
-        val s = synchronized(this) { map[Id(list)]?.also { trim(it) } }
+        val s = synchronized(this) { map[Id(list)]?.also { it.cold = false; trim(it) } }
         if (s != null && !s.building && s.count == list.size) return s
         OnionWarmup.request(list, urgent = true)
         return if (s != null && !s.building && s.count < list.size) s else null
@@ -581,7 +614,39 @@ object TileCache {
         s?.clear()
     }
 
+    /** Share of the budget that sets kept only for undo ([TileSet.cold]) may hold. */
+    private const val COLD_SHARE = 4
+
+    /**
+     * The cel [list] was replaced by an edit and is only kept for undo: its tile set is evicted before any other (and beyond a share of the budget, oldest first).
+     * Without this every edit left a full copy of the cel as the most recently used set, so edits pushed the visible and neighbouring frames out of the cache.
+     * Undoing to a set that was evicted rebuilds it, as for any evicted set.
+     */
+    fun markCold(list: SnapshotStateList<Ink>) {
+        synchronized(this) {
+            map[Id(list)]?.cold = true
+            val cap = budget / COLD_SHARE
+            var cold = 0L
+            for (x in map.values) if (x.cold) cold += x.approxBytes
+            if (cold <= cap) return
+            val it = map.entries.iterator()
+            while (cold > cap && it.hasNext()) {
+                val x = it.next().value
+                if (!x.cold || x.pinned || x.building) continue
+                cold -= x.approxBytes
+                x.clear(); it.remove()
+            }
+        }
+    }
+
     private fun trim(keep: TileSet) {
+        if (total.get() <= budget) return
+        val cit = map.entries.iterator()
+        while (total.get() > budget && cit.hasNext()) { // sets kept only for undo go first
+            val x = cit.next().value
+            if (!x.cold || x === keep || x.pinned || x.building) continue
+            x.clear(); cit.remove()
+        }
         if (total.get() <= budget) return
         val it = map.entries.iterator()
         while (total.get() > budget && it.hasNext()) {

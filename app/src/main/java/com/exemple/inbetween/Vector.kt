@@ -2099,6 +2099,7 @@ fun swapVectorCel(layer: Layer, old: Cel, strokes: List<VectorStroke>, sameStrok
         // The fresh cel's tiles are built here, before it reaches the timeline: the canvas draws a cel only when its tile set exists, so without this the whole layer blinked off until a background rebuild finished.
         val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; if (!(sameStrokes && TileCache.adopt(fresh.strokes, old.strokes))) TileCache.get(fresh.strokes); shared = fresh }
         n.persistent = c.persistent; n.key = c.key; n.vecCfg = c.vecCfg
+        TileCache.markCold(c.strokes) // the replaced cel is only kept for undo
         layer.cels[i] = n
     }
 }
@@ -3534,7 +3535,7 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
         val set = TileCache.peek(cel.strokes)
         if (!broken && set != null && set.count == cel.strokes.size) {
             if (orderMatters()) { // a moved stroke was below a static one it now overlaps: redraw in the right order
-                base?.clear(); base = null; outlines.clear()
+                base?.release(); base = null; outlines.clear()
                 set.pinned = false
                 TileCache.invalidate(cel.strokes); TileCache.get(cel.strokes)
                 return
@@ -3547,8 +3548,9 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
                 }
                 if (rects.isNotEmpty()) set.liveVector(base, moving, rects, outlines, false)
             }
+            set.dropBlankTiles() // tiles the lines moved out of
         }
-        base?.clear(); base = null; outlines.clear()
+        base?.release(); base = null; outlines.clear()
         set?.pinned = false
     }
 }

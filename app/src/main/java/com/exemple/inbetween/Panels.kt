@@ -1226,6 +1226,45 @@ fun OnionOptions(ed: Editor, cut: Cut) {
         Text("Following drawings: ${ed.onionFollowing}", fontSize = 12.sp)
         Slider(ed.onionFollowing.toFloat(), { ed.onionFollowing = it.roundToInt().coerceIn(0, 8) }, valueRange = 0f..8f, steps = 7)
         Text("Choose how many previous and following drawings are shown around the current frame.", fontSize = 11.sp, color = Color.Gray)
+        Text("Opacity: ${(ed.onionOpacity * 100f).roundToInt()}%", fontSize = 12.sp)
+        Slider(ed.onionOpacity, { ed.onionOpacity = it.coerceIn(0.05f, 1f) }, valueRange = 0.05f..1f)
+        OnionColorPicker("Previous drawings color", ed.onionPrevColor) { ed.onionPrevColor = it }
+        OnionColorPicker("Following drawings color", ed.onionNextColor) { ed.onionNextColor = it }
+        TextButton({ ed.onionPrevColor = 0xFFE53935.toInt(); ed.onionNextColor = 0xFF43A047.toInt(); ed.onionOpacity = 77f / 255f }) { Text("Reset colors and opacity") }
+    }
+}
+
+private val ONION_SWATCHES = intArrayOf(
+    0xFFE53935.toInt(), 0xFFFF9800.toInt(), 0xFFFDD835.toInt(), 0xFF43A047.toInt(),
+    0xFF00ACC1.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt(), 0xFF757575.toInt()
+)
+
+/** A row of preset swatches for an onion skin tint; the last button opens the hue / saturation / value wheel. */
+@Composable
+private fun OnionColorPicker(label: String, color: Int, onChange: (Int) -> Unit) {
+    var wheel by remember { mutableStateOf(false) }
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) } }
+    var h by remember { mutableFloatStateOf(hsv[0]) }
+    var s by remember { mutableFloatStateOf(hsv[1]) }
+    var v by remember { mutableFloatStateOf(hsv[2]) }
+    Text(label, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (c in ONION_SWATCHES) {
+            val on = (c or (0xFF shl 24)) == (color or (0xFF shl 24))
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(Color(c))
+                .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color(0x55FFFFFF), RoundedCornerShape(6.dp))
+                .clickable {
+                    onChange(c)
+                    val t = FloatArray(3); android.graphics.Color.colorToHSV(c, t); h = t[0]; s = t[1]; v = t[2]
+                })
+        }
+        TextButton({ wheel = !wheel }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (wheel) "Hide" else "More", fontSize = 11.sp) }
+    }
+    if (wheel) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        ColorWheel(h, s, v) { nh, ns, nv ->
+            h = nh; s = ns; v = nv
+            onChange(android.graphics.Color.HSVToColor(floatArrayOf(h, s, v)))
+        }
     }
 }
 

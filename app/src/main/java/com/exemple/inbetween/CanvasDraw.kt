@@ -77,7 +77,7 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
             withTransform({ base(); if ((drawComposeLayers || ed.sel != null || liveOn) && !ed.drawOutsideFrame && cut.layers.none { it.kind == 5 && it.visible }) clipRect(0f, 0f, dw, dh) }) {
                 drawIntoCanvas { cv ->
                     val nc = cv.nativeCanvas
-                    val onionA = (77 * onionK.value).toInt()
+                    val onionA = (255f * ed.onionOpacity * onionK.value).toInt().coerceIn(0, 255)
                     val warm = OnionWarmup.ready.intValue // read so the canvas redraws when a neighbouring drawing finished rebuilding in the background
                     // Persistent cels remain as a subdued red canvas reference regardless of the playhead.
                     for (l in cut.layers) {
@@ -127,8 +127,9 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
                         if (!ed.onionAllLayers && l.id != activeDrawingLayerId) continue
                         val i = l.indexAt(cut.time)
                         val refs = ArrayList<Triple<Int, android.graphics.ColorFilter?, Int>>()
-                        for (distance in 1..ed.onionPrevious) refs.add(Triple((if (i < 0) l.cels.size - distance else i - distance), red, distance))
-                        for (distance in 1..ed.onionFollowing) refs.add(Triple((if (i < 0) -1 else i + distance), green, distance))
+                        val prevF = onionPrevFilter(ed.onionPrevColor); val nextF = onionNextFilter(ed.onionNextColor)
+                        for (distance in 1..ed.onionPrevious) refs.add(Triple((if (i < 0) l.cels.size - distance else i - distance), prevF, distance))
+                        for (distance in 1..ed.onionFollowing) refs.add(Triple((if (i < 0) -1 else i + distance), nextF, distance))
                         for ((idx, flt, distance) in refs) {
                             val c = l.cels.getOrNull(idx) ?: continue
                             if (c.strokes.isEmpty()) continue

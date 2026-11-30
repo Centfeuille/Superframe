@@ -112,8 +112,7 @@ class FrameInfo(val seq: Long, val view: ScreenView, val k: Int, val onion: Bool
 /** A frame delivered to Compose. `image` must stay open while `bitmap` can still be drawn. */
 class PlaneFrame(val bitmap: Bitmap, val info: FrameInfo, val image: Image, val margin: Int)
 
-private const val TINT_PREVIOUS = 1
-private const val TINT_NEXT = 2
+/** GlItem.tint: 0 = none, otherwise the ARGB colour the tile is painted in (alpha 0xFF). */
 
 /** Adds one scene item without temporary GroupTransform / FloatArray objects. */
 private fun addGlItem(
@@ -152,41 +151,38 @@ fun buildGlScene(cut: Cut, ed: Editor, k: Int, onionStrength: Float): GlScene {
     // Capacity avoids repeated backing-array growth while keeping the list local to this immutable scene.
     val items = ArrayList<GlItem>(cut.layers.size * if (ed.onion && !cut.playing) 3 else 1)
     val clipPage = !ed.drawOutsideFrame
-    val onionA = (77 * onionStrength).toInt()
+    val onionA = (255f * ed.onionOpacity * onionStrength).toInt().coerceIn(0, 255)
     var onionUsed = false
     // Neighbouring drawings are prepared off the UI thread (OnionWarmup); reading this makes the scene rebuild when one is ready.
     @Suppress("UNUSED_VARIABLE") val warmupTick = OnionWarmup.ready.intValue
     if (ed.onion && !cut.playing && onionA > 0) {
+        // Same rules as the Compose onion pass in CanvasDraw.kt: the chosen number of previous / following drawings, "across all layers" off = active drawing layer only,
+        // the chosen tints, and each drawing farther from the current one 0.68 times as strong as the one before it.
+        val activeDrawingLayerId = cut.drawLayer?.id ?: cut.layerId
+        val prevTint = ed.onionPrevColor or (0xFF shl 24)
+        val nextTint = ed.onionNextColor or (0xFF shl 24)
         for (l in cut.layers) {
             if (!l.visible || l.kind == 5) continue
+            if (!ed.onionAllLayers && l.id != activeDrawingLayerId) continue
             val i = l.indexAt(cut.time)
-            val pi = if (i < 0) l.cels.size - 1 else i - 1
-            val ni = if (i < 0) -1 else i + 1
-            val previous = l.cels.getOrNull(pi)
-            if (previous != null && previous.strokes.isNotEmpty()) {
-                val sourceTick = l.startOf(pi)
-                val folder = if (l.group >= 0) cut.layerById(l.group)?.takeIf { it.isGroup && it.transformFolder } else null
-                val pose = if (ed.outOfPeg) ed.referencePose(previous) else null
-                val previousSet = TileCache.peekReady(previous.strokes) ?: run { OnionWarmup.request(previous.strokes); null }
-                if (previousSet != null) addGlItem(items, previousSet, onionA / 255f, clipPage, TINT_PREVIOUS,
-                    folder, sourceTick, w, h,
-                    pose?.x ?: 0f, pose?.y ?: 0f, pose?.rotation ?: 0f,
-                    (pose?.scaleX ?: 1f) * (if (pose?.flipX == true) -1f else 1f),
-                    (pose?.scaleY ?: 1f) * (if (pose?.flipY == true) -1f else 1f))
-                onionUsed = true
-            }
-            val following = l.cels.getOrNull(ni)
-            if (following != null && following.strokes.isNotEmpty()) {
-                val sourceTick = l.startOf(ni)
-                val folder = if (l.group >= 0) cut.layerById(l.group)?.takeIf { it.isGroup && it.transformFolder } else null
-                val pose = if (ed.outOfPeg) ed.referencePose(following) else null
-                val followingSet = TileCache.peekReady(following.strokes) ?: run { OnionWarmup.request(following.strokes); null }
-                if (followingSet != null) addGlItem(items, followingSet, onionA / 255f, clipPage, TINT_NEXT,
-                    folder, sourceTick, w, h,
-                    pose?.x ?: 0f, pose?.y ?: 0f, pose?.rotation ?: 0f,
-                    (pose?.scaleX ?: 1f) * (if (pose?.flipX == true) -1f else 1f),
-                    (pose?.scaleY ?: 1f) * (if (pose?.flipY == true) -1f else 1f))
-                onionUsed = true
+            val folder = if (l.group >= 0) cut.layerById(l.group)?.takeIf { it.isGroup && it.transformFolder } else null
+            for (side in 0..1) {
+                val count = if (side == 0) ed.onionPrevious else ed.onionFollowing
+                for (distance in 1..count) {
+                    val idx = if (side == 0) (if (i < 0) l.cels.size - distance else i - distance) else (if (i < 0) -1 else i + distance)
+                    val c = l.cels.getOrNull(idx) ?: continue
+                    if (c.strokes.isEmpty()) continue
+                    val sourceTick = l.startOf(idx)
+                    val pose = if (ed.outOfPeg) ed.referencePose(c) else null
+                    val onionSet = TileCache.peekReady(c.strokes) ?: run { OnionWarmup.request(c.strokes); null }
+                    val a = (onionA * Math.pow(0.68, (distance - 1).toDouble())).toInt().coerceIn(0, 255)
+                    if (onionSet != null) addGlItem(items, onionSet, a / 255f, clipPage, if (side == 0) prevTint else nextTint,
+                        folder, sourceTick, w, h,
+                        pose?.x ?: 0f, pose?.y ?: 0f, pose?.rotation ?: 0f,
+                        (pose?.scaleX ?: 1f) * (if (pose?.flipX == true) -1f else 1f),
+                        (pose?.scaleY ?: 1f) * (if (pose?.flipY == true) -1f else 1f))
+                    onionUsed = true
+                }
             }
         }
     }
@@ -598,8 +594,7 @@ class GlLayerRenderer(private val boxW: Int, private val boxH: Int, private val 
             GLES20.glUniform2f(uLayerT, item.tx, item.ty)
             GLES20.glUniform1f(uAlpha, item.alpha)
             if (item.tint == 0) GLES20.glUniform4f(uTint, 0f, 0f, 0f, 0f)
-            else if (item.tint == TINT_PREVIOUS) GLES20.glUniform4f(uTint, 0xE5 / 255f, 0x39 / 255f, 0x35 / 255f, 1f)
-            else GLES20.glUniform4f(uTint, 0x43 / 255f, 0xA0 / 255f, 0x47 / 255f, 1f)
+            else GLES20.glUniform4f(uTint, ((item.tint shr 16) and 0xFF) / 255f, ((item.tint shr 8) and 0xFF) / 255f, (item.tint and 0xFF) / 255f, 1f)
             GLES20.glUniform1f(uClipLocalOn, if (item.clipLocal) 1f else 0f)
             for (t in e.tiles) {
                 val x0 = t.tx * size; val y0 = t.ty * size; val x1 = x0 + size; val y1 = y0 + size

@@ -976,3 +976,13 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - The interpolation bar is drawn only inside the In-between bar's column (`VectorWidgetBar`); `VectorSeriesBar(width = null)` is no longer used anywhere.
 - With the Reshape tool the toolbar size button (`ToolPanel` / `QuickPanel`) edits `vecBrushRadius` / `vecBrushStrength`.
 - Unverified: not compiled, not run on a device.
+
+## 2026-11-30 (7) — Tile cache: cold sets (see CHANGELOG)
+- `TileSet.cold` marks the tile set of a cel that an edit replaced (kept only for undo). `TileCache.trim` evicts cold sets before the LRU order and `markCold` caps them at `budget / COLD_SHARE`. Anything that replaces a cel and keeps the old one for undo should go through `swapVectorCel` so the old set is marked.
+- `TileSet.release()` recycles bitmaps: only for private sets the UI never draws (the live edit's base set). Never call it on a set in `TileCache.map`.
+- `TileSet.dropBlankTiles()` runs at the end of a live vector edit; it bumps `version` so `GlLayers.ensure` prunes the tiles.
+- Unverified: not compiled, not run on a device.
+
+## 2026-11-30 (8) — Onion skin in the GPU plane, colors and opacity (see CHANGELOG)
+- There are TWO onion passes that must stay in step: `buildGlScene` (`GlLayers.kt`, GPU plane while editing) and the onion loop in `drawCanvasContent` (`CanvasDraw.kt`, Compose fallback: playback, reference layers, interpolation preview, GL failure). Both read `Editor.onionPrevious` / `onionFollowing` / `onionAllLayers` / `onionPrevColor` / `onionNextColor` / `onionOpacity`; any new onion option must be added to both. The GL pass had silently been limited to +-1 cel of every layer before this change.
+- `GlItem.tint` = 0 (none) or the ARGB colour of the onion drawing. Onion colors / opacity are session state in `Editor` (not persisted). Not compiled or run.

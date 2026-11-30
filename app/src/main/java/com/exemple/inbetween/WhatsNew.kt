@@ -38,6 +38,23 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            130, "2026-11-30", "Onion skin: more drawings, layer toggle, colors and opacity",
+            listOf(
+                "The onion skin now shows as many previous and following drawings as you choose (up to 8) while editing; before, only one on each side was drawn.",
+                "\"Show frames across all layers\" now works while editing: switched off, only the active layer's neighbouring drawings are shown.",
+                "New in the onion skin options (hold the onion button): opacity, and a color for the previous and for the following drawings, with a reset button. They are kept until the app is closed.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
+            129, "2026-11-30", "Less memory while editing vector lines",
+            listOf(
+                "The old copy of a frame that is kept for undo is now the first thing freed when memory gets tight, so editing no longer pushes the frames you are looking at out of the cache.",
+                "The temporary picture used while you drag lines is freed as soon as you let go, and empty areas a line moved out of are released.",
+                "Not compiled or measured on a device yet.",
+            )
+        ),
+        ReleaseNote(
             128, "2026-11-30", "Merge fix, Reshape size on the toolbar",
             listOf(
                 "Fixed: a line drawn with Merge on showed up only after the next stroke.",
