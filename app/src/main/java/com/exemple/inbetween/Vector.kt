@@ -293,6 +293,9 @@ fun vecKey(stroke: Int, point: Int): Long = (stroke.toLong() shl 32) or (point.t
 fun vecKeyStroke(k: Long): Int = (k shr 32).toInt()
 fun vecKeyPoint(k: Long): Int = k.toInt()
 
+/** Number of feathered / textured tile renders in one live step above which the step is drawn in the draft look (plain fill). */
+const val FAST_TILE_RENDERS = 8
+
 /**
  * The selected point keys of a stroke list as per-stroke masks. A drag (Transform, Warp, Puppet, point move) runs the same edit on the SAME stroke list and the same
  * selection set for every pen event; looking every point up in a Set<Long> boxed a Long per point per event. The masks are built once (from the selection, not from every
@@ -907,6 +910,9 @@ object VectorTessellator {
         } else drawPath(cv, s, path, paint)
         paint.maskFilter = null
     }
+
+    /** True when [render] needs a blur mask or a texture layer for this stroke (slow per tile); false = it is the plain fill. */
+    fun hasCostlyLook(s: VectorStroke): Boolean = (1f - s.hardness.coerceIn(0f, 1f)) >= 0.02f || s.texId != 0 || s.texImg != 0 || s.aaSoft.coerceIn(0f, 4f) >= 0.05f
 
     /** Like [draw] with an outline built once by [path] (a stroke that spans several tiles is tessellated once, not once per tile). */
     fun drawPath(cv: Canvas, s: VectorStroke, path: Path?, paint: Paint) {
@@ -2088,7 +2094,7 @@ fun swapVectorCel(layer: Layer, old: Cel, strokes: List<VectorStroke>) {
         val c = layer.cels[i]
         if (!c.sameDrawing(old)) continue
         // The fresh cel's tiles are built here, before it reaches the timeline: the canvas draws a cel only when its tile set exists, so without this the whole layer blinked off until a background rebuild finished.
-        val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; TileCache.get(fresh.strokes); shared = fresh }
+        val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; if (!TileCache.adopt(fresh.strokes, old.strokes)) TileCache.get(fresh.strokes); shared = fresh }
         n.persistent = c.persistent; n.key = c.key; n.vecCfg = c.vecCfg
         layer.cels[i] = n
     }
@@ -3432,6 +3438,16 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
     private var broken = false
     private val bnd = arrayOfNulls<FloatArray>(orig.size) // bounds of the strokes that have not moved (their instance never changes before they move)
     private val outlines = java.util.IdentityHashMap<VectorStroke, LiveOutline>() // tessellated outlines of the moving strokes, reused while a stroke is unchanged
+    private var fast = false      // draft look while many feathered / textured lines are redrawn per step (latched until [finish])
+    private var fastUsed = false  // a step was drawn in the draft look: [finish] draws the exact look once
+    private var slowLogs = 0
+
+    private fun tilesOf(b: FloatArray): Int {
+        val size = TileCache.T.toFloat()
+        val w = (kotlin.math.ceil(b[2] / size) - kotlin.math.floor(b[0] / size)).toInt().coerceIn(1, 80)
+        val h = (kotlin.math.ceil(b[3] / size) - kotlin.math.floor(b[1] / size)).toInt().coerceIn(1, 80)
+        return w * h
+    }
 
     private fun full(edited: List<VectorStroke>) { // the number of strokes changed: the plain path (clear, refill, rebuild)
         cel.strokes.clear(); cel.vecRev++
@@ -3459,38 +3475,77 @@ class VecLiveCel(val cel: Cel, orig: List<VectorStroke>) {
             if (!moved[j]) { moved[j] = true; newlyMoved.add(j) }
         }
         set.pinned = true
-        val b0 = base
-        if (b0 == null) { // first step: every stroke that has not moved goes into the base set
-            val b = TileSet()
-            for (j in edited.indices) if (!moved[j]) b.stampStroke(cur[j])
-            base = b
-        } else if (newlyMoved.isNotEmpty()) {
-            // a stroke started to move: take it out of the base set, in the tiles it covered only (the strokes that do not move and overlap them are drawn there again)
-            val region = newlyMoved.map { staticBounds(it) }
+        var patch: List<Int> = newlyMoved
+        if (base == null) { // first step: the base set = the cel as it is now, without the strokes that move
+            val nb = TileSet()
+            // a copy of the pixels, then only the tiles under the moving strokes are redrawn below; without a usable copy every stroke that does not move is drawn
+            if (!nb.cloneTilesFrom(set, set.count)) { for (j in edited.indices) if (!moved[j]) nb.stampStroke(cur[j]); patch = emptyList() }
+            base = nb
+        }
+        if (patch.isNotEmpty()) {
+            // strokes started to move: take them out of the base set, in the tiles they covered only (the strokes that do not move and overlap them are drawn there again)
+            val region = patch.map { staticBounds(it) }
             val strokes = ArrayList<VectorStroke>(); val bounds = ArrayList<FloatArray>()
             for (j in edited.indices) {
                 if (moved[j]) continue
                 val bj = staticBounds(j)
                 if (region.any { r -> bj[0] <= r[2] && r[0] <= bj[2] && bj[1] <= r[3] && r[1] <= bj[3] }) { strokes.add(cur[j]); bounds.add(bj) }
             }
-            b0.restampRegion(region, strokes, bounds)
+            base!!.restampRegion(region, strokes, bounds)
         }
         val moving = ArrayList<VectorStroke>()
         for (j in edited.indices) if (moved[j]) moving.add(edited[j])
-        set.liveVector(base, moving, rects, outlines)
+        if (!fast) { // each feathered / textured line costs a blur or a layer per tile (about 15 ms per line in a report): many of them make a step far too slow
+            var costly = 0
+            for (m in moving) if (VectorTessellator.hasCostlyLook(m)) costly += tilesOf(outlines[m]?.bounds ?: VectorTessellator.bounds(m))
+            if (costly > FAST_TILE_RENDERS) fast = true
+        }
+        if (fast) fastUsed = true
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val renders = set.liveVector(base, moving, rects, outlines, fast)
+        val ms = android.os.SystemClock.elapsedRealtime() - t0
+        if (ms >= 30L && slowLogs < 20) { slowLogs++; Perf.event("vector", "live-step", "$ms ms; changed ${changed.size}; moving ${moving.size}; tile renders $renders; draft look $fast") }
         cel.vecRev++
         for (j in changed) cel.strokes[j] = edited[j].toInk()
         cur = edited
     }
 
-    fun finish() {
-        base?.clear(); base = null; outlines.clear()
-        val set = TileCache.peek(cel.strokes)
-        set?.pinned = false
-        if (broken) return
-        val firstMoved = moved.indexOfFirst { it }
-        if (firstMoved >= 0 && (firstMoved until moved.size).any { !moved[it] }) { // a moved stroke was below a static one: redraw in the right order
-            TileCache.invalidate(cel.strokes); TileCache.get(cel.strokes)
+    /** True when a moved line now overlaps a line that did not move and was above it originally: the tiles must be rebuilt in stroke order. */
+    private fun orderMatters(): Boolean {
+        val mj = ArrayList<Int>(); val mb = ArrayList<FloatArray>()
+        for (j in cur.indices) if (moved[j]) { mj.add(j); mb.add(outlines[cur[j]]?.bounds ?: VectorTessellator.bounds(cur[j])) }
+        if (mj.isEmpty()) return false
+        for (k in cur.indices) {
+            if (moved[k]) continue
+            val bk = staticBounds(k)
+            for (n in mj.indices) {
+                if (mj[n] >= k) break
+                val bm = mb[n]
+                if (bk[0] <= bm[2] && bm[0] <= bk[2] && bk[1] <= bm[3] && bm[1] <= bk[3]) return true
+            }
         }
+        return false
+    }
+
+    fun finish() {
+        val set = TileCache.peek(cel.strokes)
+        if (!broken && set != null && set.count == cel.strokes.size) {
+            if (orderMatters()) { // a moved stroke was below a static one it now overlaps: redraw in the right order
+                base?.clear(); base = null; outlines.clear()
+                set.pinned = false
+                TileCache.invalidate(cel.strokes); TileCache.get(cel.strokes)
+                return
+            }
+            if (fastUsed && base != null) { // draw the exact look (feathered edge, texture) of the lines that were drawn plain while moving, once
+                val moving = ArrayList<VectorStroke>(); val rects = ArrayList<FloatArray>()
+                for (j in cur.indices) if (moved[j]) {
+                    moving.add(cur[j])
+                    if (VectorTessellator.hasCostlyLook(cur[j])) rects.add(outlines[cur[j]]?.bounds ?: VectorTessellator.bounds(cur[j]))
+                }
+                if (rects.isNotEmpty()) set.liveVector(base, moving, rects, outlines, false)
+            }
+        }
+        base?.clear(); base = null; outlines.clear()
+        set?.pinned = false
     }
 }

@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            125, "2026-11-30", "Transform and Reshape: no rebuild when a drag starts",
+            listOf(
+                "Starting to move vector lines no longer redraws every line of the frame first: the picture is copied instead.",
+                "With many feathered or textured lines, the lines are drawn plain while they move and get their real look back when you let go.",
+                "Letting go only redraws the frame in stroke order when a moved line now overlaps a line that was above it.",
+                "Not compiled or measured on a device yet.",
+            )
+        ),
+        ReleaseNote(
             124, "2026-11-30", "Interpolation button: several in-betweens at once",
             listOf(
                 "The Interpolation button on the timeline (vector layers) now opens a bar. Choose how many frames to make and how long each one is: flip through the number with the arrows or press it to type it.",

@@ -291,9 +291,10 @@ class TileSet {
      * Every changed stroke must lie inside [rects]. [base] null = nothing static below. [outlines] keeps the tessellated outline of the moving strokes between steps
      * (an unchanged stroke keeps its instance, so it is not tessellated again); it is pruned to the strokes still moving.
      */
-    fun liveVector(base: TileSet?, moving: List<VectorStroke>, rects: List<FloatArray>, outlines: MutableMap<VectorStroke, LiveOutline>? = null) {
-        synchronized(this) {
+    fun liveVector(base: TileSet?, moving: List<VectorStroke>, rects: List<FloatArray>, outlines: MutableMap<VectorStroke, LiveOutline>? = null, fast: Boolean = false): Int {
+        return synchronized(this) {
             val size = TileCache.T
+            var renders = 0
             val dirty = HashSet<Long>()
             for (r in rects) forTilesOf(r[0], r[1], r[2], r[3]) { tx, ty -> dirty.add(key(tx, ty)) }
             for (k in dirty) {
@@ -312,10 +313,40 @@ class TileSet {
                 if (!hits) { if (cached != null) used?.put(s, cached); continue } // nothing of it lies on a redrawn tile: its pixels there are already right
                 val lo = cached ?: LiveOutline(b, VectorTessellator.path(s))
                 used?.put(s, lo)
-                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty -> if (dirty.contains(key(tx, ty))) tile(tx, ty, true)?.let { VectorTessellator.render(it.cv, s, lo.path, b, paint) } }
+                // fast: the plain fill without the feathered edge / texture layers (those cost a blur or a layer per tile); the exact look is drawn once when the edit ends
+                forTilesOf(b[0], b[1], b[2], b[3]) { tx, ty ->
+                    if (dirty.contains(key(tx, ty))) tile(tx, ty, true)?.let {
+                        if (fast) VectorTessellator.drawPath(it.cv, s, lo.path, paint) else VectorTessellator.render(it.cv, s, lo.path, b, paint)
+                        renders++
+                    }
+                }
             }
             if (outlines != null && used != null) { outlines.clear(); outlines.putAll(used) }
-            touch()
+            var touched = false
+            for (k in dirty) tiles[k]?.let { touchTile(it); touched = true } // only the redrawn tiles need a new GPU upload
+            if (!touched) version = TileCache.nextVersion()
+            renders
+        }
+    }
+
+    /**
+     * Copies the pixels of [src] into this (empty) set when [src] is complete for [n] strokes: a fresh cel that shows the same strokes does not have to
+     * replay them. False (and nothing copied) when [src] is being built or does not hold exactly [n] strokes.
+     */
+    fun cloneTilesFrom(src: TileSet, n: Int): Boolean = synchronized(src) {
+        if (src.building || src.count != n) false
+        else synchronized(this) {
+            if (count != 0 || tiles.isNotEmpty()) false
+            else {
+                val size = TileCache.T
+                for (t in src.tiles.values) {
+                    val d = tile(t.tx, t.ty, true) ?: continue
+                    d.cv.drawBitmap(t.bmp, (t.tx * size).toFloat(), (t.ty * size).toFloat(), null)
+                }
+                count = n
+                touch()
+                true
+            }
         }
     }
 
@@ -521,6 +552,19 @@ object TileCache {
         if (s != null && !s.building && s.count == list.size) return s
         OnionWarmup.request(list, urgent = true)
         return if (s != null && !s.building && s.count < list.size) s else null
+    }
+
+    /**
+     * Gives the stroke list [to] a tile set copied from the up-to-date set of [from] (same strokes, e.g. the fresh cel a drag swaps in): a copy of the pixels
+     * instead of rasterizing every stroke again on the UI thread. False when [from] has no complete set (the caller then builds [to] as usual).
+     */
+    fun adopt(to: SnapshotStateList<Ink>, from: SnapshotStateList<Ink>): Boolean {
+        if (to.size != from.size || from.any { it.kind != 5 }) return false
+        val src = peekReady(from) ?: return false
+        val dst = synchronized(this) { map[Id(to)] ?: TileSet().also { map[Id(to)] = it } }
+        if (!dst.cloneTilesFrom(src, to.size)) return false
+        synchronized(this) { trim(dst) }
+        return true
     }
 
     /** The existing set without creating or syncing it. */

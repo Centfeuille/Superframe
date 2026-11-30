@@ -954,3 +954,10 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - Apply = `VecSeries.createFrames` (one `cut.record`): see CHANGELOG for the timing rule and the Over empty frames mode. Session only, nothing is saved in `.inb`.
 - Unverified: not compiled, not run on a device.
 
+
+## 2026-11-30 (3) — Live vector edit: tile copies and draft look (see CHANGELOG)
+- `TileCache.adopt(to, from)` / `TileSet.cloneTilesFrom(src, n)` copy the pixels of a complete set; used by `swapVectorCel` (fresh cel) and by the first `VecLiveCel.apply` (base set). A set that is building or not complete for `n` strokes is never copied.
+- `TileSet.liveVector(..., fast)` returns the number of tile renders; `fast` = plain `drawPath` instead of `render` (no blur / texture layer). `VecLiveCel` latches `fast` when the costly lines of a step exceed `FAST_TILE_RENDERS` tile renders and redraws them exactly in `finish` (`fastUsed`). Anything that adds a new live editor must call `finish` so the exact look is drawn.
+- `VecLiveCel.finish` rebuilds in stroke order only if `orderMatters()` (a moved line overlaps a static line that was above it).
+- Profiler event `vector / live-step` (>= 30 ms, max 20 per edit).
+- Unverified: not compiled, not run on a device.
