@@ -186,7 +186,7 @@ internal fun CanvasCtx.vecPreSelectUp(ev: MotionEvent, d: Offset) {
 }
 
 internal fun CanvasCtx.guideSourceFor(layer: Layer): Pair<Cel, Cel>? {
-    if (vecRefSelected(layer, ed, cut.time).isNotEmpty()) return vecDragRefs(layer, ed, cut.time)?.let { it.a to it.b } // reference frames picked: they are the ends (the current frame needs no selection)
+    if (vecUsesRefs(layer, ed, cut.time)) return vecDragRefs(layer, ed, cut.time)?.let { it.a to it.b } // reference frames picked: they are the ends (the current frame needs no selection)
     val i = layer.indexAt(cut.time)
     if (i < 1 || i >= layer.cels.size) return null
     return layer.cels[i - 1] to layer.cels[i]
@@ -327,7 +327,7 @@ internal fun CanvasCtx.vecJointDown(l: Layer, d: Offset) {
     val (source, target) = pair
     val cfg = source.vecCfg ?: InterpolationConfig()
     val mode = if (cfg.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else cfg.mode
-    val chosen = if (vecRefSelected(l, ed, cut.time).isNotEmpty()) vecSelectedLinesIn(ed, target)
+    val chosen = if (vecUsesRefs(l, ed, cut.time)) vecSelectedLinesIn(ed, target)
         else vecSelectedLineIndices(cut, ed, target).takeIf { it.isNotEmpty() }
     val place = ed.inbetweenPlace()
     val preview = VectorInterpolation.interpolateConfigured(source.vectorStrokes(), target.vectorStrokes(), cfg.copy(mode = mode), ed.vecDragT, chosen, false, place)
@@ -363,7 +363,7 @@ internal fun CanvasCtx.vecJointDown(l: Layer, d: Offset) {
 /** The interpolation preview of [pl] at the dragged position. [joints] = false leaves the guide joints out and [place] = what to place it with (the unmoved line a relative joint is measured from). */
 internal fun CanvasCtx.previewStrokes(pl: Layer, joints: Boolean, place: InbetweenPlace?): List<VectorStroke> {
     fun cfgOf(c: InterpolationConfig?, pm: InterpolationMode): InterpolationConfig = (c ?: InterpolationConfig()).copy(mode = pm).let { if (joints) it else it.copy(guideJoints = emptyList()) }
-    return if (vecRefSelected(pl, ed, cut.time).isNotEmpty()) { // reference frames picked (one or two, the current frame needs no selection): they are the ends, the result lands on the current frame
+    return if (vecUsesRefs(pl, ed, cut.time)) { // reference frames picked (or a notch of the interpolation bar is engaged: its edge frames) (one or two, the current frame needs no selection): they are the ends, the result lands on the current frame
         val r = vecDragRefs(pl, ed, cut.time)
         if (r == null) emptyList<VectorStroke>() else {
             val pm = (r.a.vecCfg ?: InterpolationConfig()).mode.let { if (it == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else it }

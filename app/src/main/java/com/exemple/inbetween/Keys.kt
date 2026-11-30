@@ -325,6 +325,10 @@ fun handleKey(ed: Editor, cut: Cut, e: KeyEvent, act: KeyActions): Boolean {
     val once = e.repeatCount == 0
     if (!once && !action.repeats) return action != KeyAction.CONFIRM
 
+    if (ed.series.flipping(ed, cut)) { // a preview of the interpolation bar is engaged: flipping frames flips between the previews
+        val dir = when (action) { KeyAction.PREV_FRAME, KeyAction.PREV_KEYFRAME, KeyAction.PREV_MARKED_KEY -> -1; KeyAction.NEXT_FRAME, KeyAction.NEXT_KEYFRAME, KeyAction.NEXT_MARKED_KEY -> 1; else -> 0 }
+        if (dir != 0) { ed.series.flip(ed, dir); return true }
+    }
     when (action) {
         KeyAction.PLAY -> cut.playing = !cut.playing
         KeyAction.PREV_FRAME -> stepTime(cut, -1)

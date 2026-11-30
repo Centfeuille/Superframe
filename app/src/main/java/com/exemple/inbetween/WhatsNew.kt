@@ -38,6 +38,17 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            124, "2026-11-30", "Interpolation button: several in-betweens at once",
+            listOf(
+                "The Interpolation button on the timeline (vector layers) now opens a bar. Choose how many frames to make and how long each one is: flip through the number with the arrows or press it to type it.",
+                "Switch between making new frames and drawing over the empty frames that already sit between the two edge frames.",
+                "A horizontal line shows the edge frames at its ends and one notch per frame. Pick the spacing (Linear, Ease in, Ease out, In and out); drag any notch to place it by hand.",
+                "Tap a notch to see that in-between. You can then use Interpolation drag, the Selection tool (transform, warp) and Reshape on it, and each notch keeps its own result. While a preview is up, flipping frames (keys or the three-finger scrub) flips between the previews.",
+                "Apply creates all the frames in one undo step. The old interpolation settings (lines, curve, bake, Off) are behind the tune button of the bar and in the curve view.",
+                "Not compiled or tried on a device yet.",
+            )
+        ),
+        ReleaseNote(
             123, "2026-11-30", "Smoother Transform, Warp and Reshape on vector lines",
             listOf(
                 "Moving, warping and reshaping many lines at once does less work per pen step: lines you already touched in the same drag are no longer redrawn unless something under them changed.",

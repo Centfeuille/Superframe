@@ -2257,6 +2257,13 @@ class VecDragRefs(val a: Cel, val m: Cel, val b: Cel)
  * the current frame is the other end (null when there is none). Null as well when nothing or more than two are picked, or there is no current frame.
  */
 fun vecDragRefs(layer: Layer, ed: Editor, time: Int): VecDragRefs? {
+    // The interpolation bar (VectorSeries.kt): while one of its notches is engaged the edge frames of the series are the ends of the preview
+    if (ed.series.engagedFor(layer.id)) return vecSeriesEdges(layer, ed, time)?.let { VecDragRefs(it.a, layer.celAt(time) ?: it.b, it.b) }
+    return vecDragRefsPicked(layer, ed, time)
+}
+
+/** The reference frames picked in the timeline (see [vecDragRefs]); the series bar uses it for its edge frames too. */
+fun vecDragRefsPicked(layer: Layer, ed: Editor, time: Int): VecDragRefs? {
     val cur = layer.celAt(time) ?: return null
     val ci = layer.cels.indexOfFirst { it === cur }
     if (ci < 0) return null

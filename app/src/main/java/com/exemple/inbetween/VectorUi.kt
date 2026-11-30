@@ -134,7 +134,9 @@ fun VectorToolStrip(cut: Cut, ed: Editor, buttonSize: Dp, @Suppress("UNUSED_PARA
         val here = ed.vecMode == 3 && ed.tool == 0 // from the Selection tool this returns to the drag tool instead of ending the mode
         ed.vecXfCancel(); ed.tool = 0; ed.vecMode = if (here) 0 else 3; ed.vecGuideSelected = -1
     }
-    IconBtn(Icons.Filled.LinearScale, size = buttonSize, on = ed.vecInterpOpen, tip = "Interpolation settings of the selected keyframes (every keyframe after Select all): lines, curve, bake, and Off") { ed.vecInterpOpen = true }
+    IconBtn(Icons.Filled.LinearScale, size = buttonSize, on = ed.series.open, tip = "Interpolation: create several in-betweens between two frames. Pick how many frames and how long, new frames or over the empty frames between, the spacing curve, move the notches, tap one to preview and edit it, then Apply. Tap again to close (the keyframe interpolation settings are in the bar's tune button)") {
+        if (ed.series.open) ed.series.close(ed) else ed.series.open = true
+    }
     IconBtn(Icons.Filled.Edit, size = buttonSize, on = ed.vecInkOpen, tip = "Line filtering: line weight, wobble, end point variation and texture for the selected keyframes (or the current one)") { ed.vecInkOpen = !ed.vecInkOpen }
     IconBtn(Icons.Filled.ContentCut, size = buttonSize, on = ed.vecMode == 2 && ed.tool == 0, tip = "Cutter: draw across strokes to slice them. Tap again to go back to drawing") {
         val on = ed.vecMode == 2 && ed.tool == 0; ed.tool = 0; ed.vecMode = if (on) 0 else 2
@@ -158,7 +160,10 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val drawBar = ed.vecMode == 0 && ed.tool == 0
     val lineBar = ed.tool == 4 // Line / shapes tool
     val eraseBar = ed.tool == 1 // Eraser
-    if (!pointBar && !dragBar && !drawBar && !lineBar && !eraseBar) return
+    if (!pointBar && !dragBar && !drawBar && !lineBar && !eraseBar) { // another tool: only the interpolation bar, when it is open
+        if (ed.series.open) Box(modifier.fillMaxWidth()) { Box(Modifier.align(Alignment.BottomCenter)) { VectorSeriesBar(cut, ed, layer) } }
+        return
+    }
     val ctx = LocalContext.current
     var falloffOpen by remember { mutableStateOf(false) }
     var smoothBarOpen by remember { mutableStateOf(false) } // interpolation drag: the smoothness slider is shown
@@ -197,14 +202,16 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
         }
     }
     }
-    Row(Modifier.align(Alignment.BottomCenter), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+    Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) { // the interpolation bar (timeline button) sits above the tool bars
+    if (ed.series.open) VectorSeriesBar(cut, ed, layer)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
     BarSwitch(bothBars, selActive, { ed.tool = 2 }) { // a tap on the dimmed selection bar makes the Selection tool the active function
     Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
         if (dragBar && !bothBars && smoothBarOpen) InterpSmoothRow(ed)
         if (sess) VecXformRows(ed)
         if (prevBar && !sess && ed.vecDisplace) Row(verticalAlignment = Alignment.CenterVertically) {
             // Displace on the preview: guide joints on the in-between's lines (stored with the first keyframe's interpolation, so they are kept when it is made)
-            val jointSource = if (vecRefSelected(layer, ed, cut.time).isNotEmpty()) vecDragRefs(layer, ed, cut.time)?.a else layer.cels.getOrNull(idx - 1)
+            val jointSource = if (vecUsesRefs(layer, ed, cut.time)) vecDragRefs(layer, ed, cut.time)?.a else layer.cels.getOrNull(idx - 1)
             val jointCfg = jointSource?.vecCfg
             val jointCount = jointCfg?.guideJoints?.size ?: 0
             Text(if (jointCount == 0) "Displace · tap a preview line to add a joint, then drag it" else "Displace · $jointCount joint${if (jointCount == 1) "" else "s"} (tap a selected joint again to delete it)", fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp))
@@ -357,6 +364,7 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     }
     }
     }
+    }
     if (falloffOpen) AlertDialog(
         onDismissRequest = { falloffOpen = false },
         title = { Text("Proportional falloff") },
@@ -385,14 +393,16 @@ private fun InterpDragContent(cut: Cut, ed: Editor, layer: Layer, idx: Int, cel:
     val ready = if (byRefs) refs != null else idx >= 1 && cel != null
     val lineSel = if (refs != null) vecSelectedLinesIn(ed, refs.b) else null
     val selLines = if (byRefs) (lineSel?.size ?: 0) else if (ready) vecSelectedLineIndices(cut, ed, cel).size else 0
+    val seriesOn = ed.series.engagedFor(layer.id) // a notch of the interpolation bar is engaged: the bar makes the frames, this one only edits the preview
     val linesNote = if (selLines > 0) " · $selLines selected line${if (selLines == 1) "" else "s"}" else if (byRefs && lineSel != null) " · selected line not found in the last reference frame" else ""
-    Text(
+    if (seriesOn) Text(ed.series.label() + linesNote, fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp))
+    else Text(
         if (byRefs && refs != null) "In-between ${(ed.dragTShown() * 100).roundToInt()}% → current frame (${refPicked.size} reference frame${if (refPicked.size == 1) "" else "s"})" + linesNote
         else if (badFrames) "Pick one or two reference frames (the current frame needs no selection), or none"
         else if (byRefs) "A reference frame needs a keyframe on the other side of the current frame"
         else if (ready) "In-between ${(ed.dragTShown() * 100).roundToInt()}%" + linesNote + (if (ed.vecPreSel.isNotEmpty()) " · ${ed.vecPreSel.size} preview line${if (ed.vecPreSel.size == 1) "" else "s"} refPicked" else "") else "Needs a previous keyframe",
         fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp))
-    IconBtn(Icons.Filled.Refresh, tip = "Back to the middle (and the preview back to where it was)") { ed.vecDragT = 0.5f; ed.resetPlace(); ed.vecPreSel = emptySet() }
+    IconBtn(Icons.Filled.Refresh, tip = if (seriesOn) "Back to the notch's own place and the preview back to where it was" else "Back to the middle (and the preview back to where it was)") { ed.vecDragT = if (seriesOn) ed.series.defaultPos() else 0.5f; ed.resetPlace(); ed.vecPreSel = emptySet() }
     BarChip("Fixed", ed.vecDragFixed) { ed.vecDragFixed = !ed.vecDragFixed; ed.vecFixedAll.clear(); ed.vecFixedLines.clear() } // Fixed pins the preview where it is now
     VIconBtn(Icons.Filled.LineWeight, on = ed.vecLockWeight, tip = if (ed.vecLockWeight) "Lock weight: on. Transforming the preview (Selection tool) keeps the line weight" else "Lock weight: off. Scaling the preview scales the line weight too") { ed.vecLockWeight = !ed.vecLockWeight }
     BarChip("Smooth", smoothBarOpen || ed.vecSmoothAll > 0.001f || ed.vecSmoothLines.isNotEmpty()) { onSmooth() }
@@ -407,8 +417,8 @@ private fun InterpDragContent(cut: Cut, ed: Editor, layer: Layer, idx: Int, cel:
             }
         }
     }
-    IconBtn(Icons.Filled.LinearScale, on = ed.vecInterpOpen, tip = "Interpolation settings: lines, curve, bake, and Off") { ed.vecInterpOpen = true }
-    IconBtn(Icons.Filled.Check, tip = if (byRefs) "Apply: the interpolation of the reference frames replaces the current frame (no frame is created)" else if (ed.rippleRetime) "Create the frame: it takes its time from the previous frame, else from the current frame (layer length kept)" else "Create the frame: it takes its time from the previous frame, else the current frame and the ones after it are pushed later") {
+    if (!seriesOn) IconBtn(Icons.Filled.LinearScale, on = ed.vecInterpOpen, tip = "Interpolation settings: lines, curve, bake, and Off") { ed.vecInterpOpen = true }
+    if (!seriesOn) IconBtn(Icons.Filled.Check, tip = if (byRefs) "Apply: the interpolation of the reference frames replaces the current frame (no frame is created)" else if (ed.rippleRetime) "Create the frame: it takes its time from the previous frame, else from the current frame (layer length kept)" else "Create the frame: it takes its time from the previous frame, else the current frame and the ones after it are pushed later") {
         if (byRefs && refs != null) {
             if (interpolateIntoFrame(cut, ed, layer, refs.a, refs.m, refs.b, ed.vecDragT, lineSel)) { ed.vecDragT = 0.5f; ed.resetPlace(); ed.vecPreSel = emptySet() }
         } else if (badFrames || byRefs) android.widget.Toast.makeText(ctx, "Pick one or two reference frames (a single one needs a keyframe on the other side of the current frame); the current frame receives the in-between", android.widget.Toast.LENGTH_SHORT).show()

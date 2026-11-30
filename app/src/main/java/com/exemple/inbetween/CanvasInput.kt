@@ -192,7 +192,12 @@ internal fun Modifier.canvasFingerInput(cv: CanvasCtx): Modifier = with(cv) {
                                         }
                                     }
                                 } else {
-                                    val l = cut.drawLayer
+                                    val flipPreviews = ed.series.flipping(ed, cut) // a preview of the interpolation bar is engaged: the scrub flips between the previews, not the frames
+                                    if (flipPreviews) {
+                                        while (acc >= step) { ed.series.flip(ed, 1); acc -= step; bumpDir = 1; keyBump++ }
+                                        while (acc <= -step) { ed.series.flip(ed, -1); acc += step; bumpDir = -1; keyBump++ }
+                                    }
+                                    val l = cut.drawLayer?.takeUnless { flipPreviews }
                                     if (l != null && l.kind == 0 && l.cels.isNotEmpty()) {
                                         var idx = l.indexAt(cut.time).let { if (it < 0) l.cels.size - 1 else it }
                                         while (acc >= step) {
