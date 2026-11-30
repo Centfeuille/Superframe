@@ -20,7 +20,7 @@
 
 - Resolution-independent line layers with pressure-aware strokes, point editing, a cutter, merge of line ends and closed or live fills.
 - Interpolation between keyframes: automatic pairing of lines, reference anchors, an interpolation drag with Fixed and Shift placement, guide joints, and curve editing in the timeline.
-- Interpolation bar: several in-betweens at once, as new frames or over the empty frames between two edge frames, with a spacing curve, draggable notches and a per-notch preview that can be edited with Interpolation drag, Selection (transform, warp) and Reshape before Apply.
+- Interpolation (one timeline button: the drag preview plus a thin bar that opens up): several in-betweens at once, as new frames or over the empty frames between two edge frames, with a spacing curve, draggable notches and a per-notch preview that can be edited with Interpolation drag, Selection (transform, warp) and Reshape before Apply.
 - Reshape tool (Shift, Smoothen, Distort) and Pin Warp for moving, smoothing and bending existing lines.
 
 ### Animation timeline

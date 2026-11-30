@@ -961,3 +961,8 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - `VecLiveCel.finish` rebuilds in stroke order only if `orderMatters()` (a moved line overlaps a static line that was above it).
 - Profiler event `vector / live-step` (>= 30 ms, max 20 per edit).
 - Unverified: not compiled, not run on a device.
+
+## 2026-11-30 (4) — One Interpolation button (see CHANGELOG)
+- The timeline has ONE Interpolation button: on = `vecMode == 3 || series.open`. Turning it on sets both (drag preview + `series.open`); `VecSeries.end(ed)` turns both off and is what close / Apply call. `VecSeries.close` alone (bar only, previews dropped) is internal to `end`; do not call it from UI without `end` or a bar-less drag mode is left behind.
+- `VecSeries.expanded` (false on open and after `close`) switches `VectorSeriesBar` between the thin row and the full bar. A new control that needs the notch line must expand the bar first.
+- Unverified: not compiled, not run on a device.

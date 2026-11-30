@@ -1,3 +1,15 @@
+## 2026-11-30 (4) — One Interpolation button; the interpolation bar is thinner, collapsible and collapsed by default
+- AI model: Claude
+- Category: UI (no `.inb` format change)
+- Request: merge the Interpolation and Interpolation drag buttons into one; make the interpolation bar thinner and collapsible, collapsed by default.
+- One button (`VectorToolStrip`, `VectorUi.kt`): the former drag button (SwapHoriz) is gone; the remaining button (LinearScale) is on while `vecMode == 3` or the bar is open. Off -> on: drag preview (`vecMode = 3`, tool 0) AND `series.open = true` (what the two buttons did together). On from the Selection / Reshape tool on the preview: back to the drag tool (the old drag-button rule). Otherwise on -> off: `VecSeries.end`.
+- `VecSeries.end(ed)` (new, `VectorSeries.kt`): cancels an open Transform / Warp session, closes the bar (`close`: previews dropped, snapshots cleared, `expanded = false`) and leaves `vecMode == 3`. Used by the button, the bar's close and Apply (`createFrames` used `close`, which left the drag preview on when no notch was engaged; with one button that would have left a bar-less drag mode).
+- Bar (`VectorSeriesBar`): `VecSeries.expanded` (session, false when it opens). Collapsed = one row: expand arrow, a summary (`Interpolation · 3 new frames · Linear`, or the engaged notch's label, or why it cannot run), previous / next preview arrows while a notch is engaged, Apply, close. Expanded = three short rows instead of five: [collapse, Frames, Length, tune, close], [New frames, Over empty frames, Spacing chips] (scrolls sideways if narrow), the notch line (58 -> 42 dp), status text with Apply. The effects (`reset`, `followDrag`, mode watcher) stay at the top of the composable, so they run collapsed too.
+- Drag bar (`In-between 50%`, Fixed, Smooth, create) is unchanged and still creates a single in-between when no notch is engaged; with a notch engaged it only edits the preview and the bar's Apply makes the frames (as before).
+- Files: `VectorSeries.kt`, `VectorUi.kt`, `WhatsNew.kt` (note 126), `README.md`, `CHANGELOG.md`, `PROJECT_MEMORY.md`. Protected infrastructure untouched.
+- Validation: source review, brace / parenthesis balance, diff against the uploaded ZIP. NOT compiled, NOT run on a device. The collapsed / expanded layout was not seen on screen.
+- Tablet checks: the single button on / off, also from the Selection and Reshape tools on a preview; thin bar on opening; expand / collapse with a notch engaged (preview stays, arrows flip); Apply with and without an engaged notch (bar and drag preview both end); close (X) in both sizes; left-handed layout; bar width on a narrow window.
+
 ## 2026-11-30 (3) — Vector Transform / Reshape still laggy: fixes from the profiler report (drag start rebuild, per-step stamping)
 - AI model: Claude
 - Category: Performance (look unchanged except the draft look below)

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NavigateBefore
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Tune
@@ -38,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -46,7 +51,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Interpolation (timeline button, not the drag): several in-betweens between two edge frames at once. This file holds the session ([VecSeries], `Editor.series`),
+ * Interpolation (the one timeline button, which also turns the drag preview on): several in-betweens between two edge frames at once. This file holds the session ([VecSeries], `Editor.series`),
  * the edge-frame rule ([vecSeriesEdges]), Apply ([VecSeries.createFrames]) and the bar ([VectorSeriesBar]).
  *
  * How the previews work: a tapped notch "engages" the existing interpolation-preview machinery (`vecMode == 3`: Interpolation drag, Selection tool, Reshape,
@@ -101,6 +106,7 @@ fun vecUsesRefs(layer: Layer, ed: Editor, time: Int): Boolean = ed.series.engage
 
 class VecSeries {
     var open by mutableStateOf(false)                  // the bar is shown
+    var expanded by mutableStateOf(false)              // the full bar (count, spacing, notches); false = the thin one-row bar, which is how it opens
     var count by mutableIntStateOf(3)                  // frames to create (New frames mode)
     var frameLen by mutableIntStateOf(1)               // length of each created frame, in timeline frames
     var overExisting by mutableStateOf(false)          // false = create new frames, true = draw over the empty frames between the edge frames
@@ -176,7 +182,18 @@ class VecSeries {
         if (leaveMode && ed.vecMode == 3) { if (ed.tool != 0) ed.tool = 0; ed.vecMode = 0 }
     }
 
-    fun close(ed: Editor) { disengage(ed); snaps.clear(); open = false }
+    fun close(ed: Editor) { disengage(ed); snaps.clear(); open = false; expanded = false }
+
+    /**
+     * Ends the interpolation altogether (the one timeline button, the bar's close and Apply): previews dropped, the bar closed and the interpolation mode (the
+     * drag preview, which the button turns on together with the bar) left.
+     */
+    fun end(ed: Editor) {
+        ed.vecXfCancel()
+        close(ed)
+        if (ed.vecMode == 3) { ed.tool = 0; ed.vecMode = 0 }
+        ed.vecGuideSelected = -1
+    }
 
     /** Frame flip while a preview is engaged: the previous / next notch. True when it was handled (the playhead does not move). */
     fun flip(ed: Editor, dir: Int): Boolean {
@@ -238,7 +255,7 @@ class VecSeries {
             }
             if (firstNew >= 0) cut.time = layer.startOf(firstNew) // the playhead goes to the first new frame
         }
-        close(ed)
+        end(ed)
         return null
     }
 
@@ -253,7 +270,7 @@ private fun SeriesChip(label: String, on: Boolean, enabled: Boolean = true, onCl
         Modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(10.dp))
             .background(if (on) Color(0xFFD0BCFF) else Color(0x33FFFFFF))
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) { Text(label, fontSize = 12.sp, color = if (on) Color(0xFF21005D) else Color.White.copy(alpha = if (enabled) 1f else 0.4f)) }
 }
 
@@ -263,11 +280,11 @@ private fun SeriesStepper(label: String, value: Int, min: Int, max: Int, enabled
     var pad by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 12.sp, color = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.padding(horizontal = 4.dp))
-        IconBtn(Icons.Filled.NavigateBefore, size = 32.dp, tip = "$label: one less") { if (enabled) onChange((value - 1).coerceIn(min, max)) }
-        Box(Modifier.widthIn(min = 38.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x33FFFFFF)).clickable(enabled = enabled) { pad = true }.padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        IconBtn(Icons.Filled.NavigateBefore, size = 30.dp, tip = "$label: one less") { if (enabled) onChange((value - 1).coerceIn(min, max)) }
+        Box(Modifier.widthIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x33FFFFFF)).clickable(enabled = enabled) { pad = true }.padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
             Text("$value", fontSize = 14.sp, color = Color.White.copy(alpha = if (enabled) 1f else 0.5f))
         }
-        IconBtn(Icons.Filled.NavigateNext, size = 32.dp, tip = "$label: one more") { if (enabled) onChange((value + 1).coerceIn(min, max)) }
+        IconBtn(Icons.Filled.NavigateNext, size = 30.dp, tip = "$label: one more") { if (enabled) onChange((value + 1).coerceIn(min, max)) }
     }
     if (pad) NumberPadDialog(title = label, initial = value.toString(), decimals = false, min = min.toDouble(), max = max.toDouble(),
         onResult = { onChange(it.roundToInt().coerceIn(min, max)) }, onDismiss = { pad = false })
@@ -279,7 +296,7 @@ private fun SeriesLine(ed: Editor, layer: Layer, n: Int) {
     val s = ed.series
     val edge = Color(0xFFB8B8C4)
     Box(
-        Modifier.fillMaxWidth().height(58.dp)
+        Modifier.fillMaxWidth().height(42.dp)
             .pointerInput(n, layer.id) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -303,28 +320,29 @@ private fun SeriesLine(ed: Editor, layer: Layer, n: Int) {
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val pad = 20.dp.toPx(); val span = (size.width - 2 * pad).coerceAtLeast(1f); val y = 22.dp.toPx()
+            val pad = 20.dp.toPx(); val span = (size.width - 2 * pad).coerceAtLeast(1f); val y = 13.dp.toPx()
             fun xOf(v: Float) = pad + v * span
             drawLine(edge, Offset(pad, y), Offset(pad + span, y), strokeWidth = 2.dp.toPx())
             val paint = android.graphics.Paint().apply { isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER; textSize = 11.sp.toPx() }
             // the edge frames: the earlier one red, the later one green, like the onion skins of the preview
-            drawCircle(Color(0xFFE57373), 7.dp.toPx(), Offset(pad, y)); drawCircle(Color(0xFF81C784), 7.dp.toPx(), Offset(pad + span, y))
+            drawCircle(Color(0xFFE57373), 6.dp.toPx(), Offset(pad, y)); drawCircle(Color(0xFF81C784), 6.dp.toPx(), Offset(pad + span, y))
             paint.color = android.graphics.Color.rgb(184, 184, 196)
-            drawContext.canvas.nativeCanvas.drawText("A", pad, y + 28.dp.toPx(), paint); drawContext.canvas.nativeCanvas.drawText("B", pad + span, y + 28.dp.toPx(), paint)
+            drawContext.canvas.nativeCanvas.drawText("A", pad, y + 26.dp.toPx(), paint); drawContext.canvas.nativeCanvas.drawText("B", pad + span, y + 26.dp.toPx(), paint)
             for (i in s.pos.indices) {
                 val x = xOf(s.pos[i]); val on = i == s.active
-                drawLine(if (on) Color(0xFFD0BCFF) else Color.White, Offset(x, y - 14.dp.toPx()), Offset(x, y + 14.dp.toPx()), strokeWidth = (if (on) 4.dp else 2.5.dp).toPx())
+                drawLine(if (on) Color(0xFFD0BCFF) else Color.White, Offset(x, y - 11.dp.toPx()), Offset(x, y + 11.dp.toPx()), strokeWidth = (if (on) 4.dp else 2.5.dp).toPx())
                 if (on) drawCircle(Color(0xFFD0BCFF), 6.dp.toPx(), Offset(x, y))
                 paint.color = if (on) android.graphics.Color.rgb(208, 188, 255) else android.graphics.Color.WHITE
-                drawContext.canvas.nativeCanvas.drawText("${i + 1}", x, y + 28.dp.toPx(), paint)
+                drawContext.canvas.nativeCanvas.drawText("${i + 1}", x, y + 26.dp.toPx(), paint)
             }
         }
     }
 }
 
 /**
- * The bar of the timeline Interpolation button: number and length of the frames, new frames or over the empty frames between the edges, the spacing curve, the
- * line with a notch per frame, and Apply. Shown above the vector widget bar (which carries the preview controls while a notch is engaged).
+ * The bar of the timeline Interpolation button. It opens thin (one row: what it will make, Apply, close) and expands to the number and length of the frames, new
+ * frames or over the empty frames between the edges, the spacing curve and the line with a notch per frame. Shown above the vector widget bar (which carries
+ * the preview controls: the drag bar with Fixed / Smooth, or the Selection tool's bar while a preview is edited).
  */
 @Composable
 fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer) {
@@ -339,39 +357,59 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer) {
     LaunchedEffect(s.active) {
         if (s.active >= 0) snapshotFlow { ed.vecMode }.collect { if (it != 3) s.disengage(ed, leaveMode = false) } // the interpolation mode was left by another button
     }
-    Column(Modifier.widthIn(min = 380.dp, max = 560.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            SeriesStepper("Frames", n, 1, 48, enabled = !s.overExisting) { s.count = it }
-            SeriesStepper("Length", if (s.overExisting) 1 else s.frameLen, 1, 48, enabled = !s.overExisting) { s.frameLen = it }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SeriesChip("New frames", !s.overExisting) { s.overExisting = false }
-            SeriesChip("Over empty frames", s.overExisting) { s.overExisting = true }
-            Box(Modifier.weight(1f))
-            IconBtn(Icons.Filled.Tune, tip = "Interpolation settings of the keyframes: lines, curve, bake, and Off") { ed.vecInterpOpen = true }
-            IconBtn(Icons.Filled.Close, tip = "Close the interpolation bar (the previews are dropped)") { s.close(ed) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Spacing", fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(horizontal = 4.dp))
-            SeriesChip("Linear", s.curve == 0) { s.curve = 0 }
-            SeriesChip("Ease in", s.curve == 1) { s.curve = 1 }
-            SeriesChip("Ease out", s.curve == 2) { s.curve = 2 }
-            SeriesChip("In and out", s.curve == 3) { s.curve = 3 }
-        }
-        if (n > 0 && edges != null) SeriesLine(ed, layer, n)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when {
-                    edges == null -> "Needs two edge frames that have lines: stand on a frame that has an earlier keyframe, or pick two frames"
-                    n == 0 -> "No empty frames between the edge frames"
-                    s.active >= 0 -> s.label() + " · flip frames to flip previews, tap the notch again to leave"
-                    s.overExisting -> "$n empty frame${if (n == 1) "" else "s"} between the edges · tap a notch to preview it, drag it to move it"
-                    else -> "$n new frame${if (n == 1) "" else "s"} of ${s.frameLen} · tap a notch to preview it, drag it to move it"
-                },
-                fontSize = 11.sp, color = Color(0xFFB8B8C4), modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
-            )
-            IconBtn(Icons.Filled.Check, on = edges != null && n > 0, tip = "Apply: create the frames from the previews (one undo step)") {
-                s.createFrames(cut, ed, layer)?.let { toastMessage(ctx, it) }
+    val curveName = when (s.curve) { 1 -> "Ease in"; 2 -> "Ease out"; 3 -> "In and out"; else -> "Linear" }
+    val doApply = { s.createFrames(cut, ed, layer)?.let { toastMessage(ctx, it) }; Unit }
+    Column(Modifier.widthIn(min = if (s.expanded) 380.dp else 300.dp, max = 560.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        if (!s.expanded) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                IconBtn(Icons.Filled.ExpandLess, size = 32.dp, tip = "Show the interpolation options: how many frames, how long, new frames or over empty frames, the spacing and the notches (tap a notch to preview and edit that in-between)") { s.expanded = true }
+                Text(
+                    when {
+                        s.active >= 0 -> s.label()
+                        edges == null -> "Interpolation · needs two keyframes that have lines"
+                        n == 0 -> "Interpolation · no empty frames between the edge frames"
+                        else -> "Interpolation · $n ${if (s.overExisting) "empty" else "new"} frame${if (n == 1) "" else "s"} · $curveName"
+                    },
+                    fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                )
+                if (s.active >= 0) {
+                    IconBtn(Icons.Filled.NavigateBefore, size = 32.dp, tip = "Previous preview") { s.flip(ed, -1) }
+                    IconBtn(Icons.Filled.NavigateNext, size = 32.dp, tip = "Next preview") { s.flip(ed, 1) }
+                }
+                IconBtn(Icons.Filled.Check, size = 32.dp, on = edges != null && n > 0, tip = "Apply: create the $n frame${if (n == 1) "" else "s"} from the previews (one undo step)") { doApply() }
+                IconBtn(Icons.Filled.Close, size = 32.dp, tip = "Close the interpolation (the previews are dropped)") { s.end(ed) }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                IconBtn(Icons.Filled.ExpandMore, size = 32.dp, tip = "Collapse the bar to one row") { s.expanded = false }
+                SeriesStepper("Frames", n, 1, 48, enabled = !s.overExisting) { s.count = it }
+                SeriesStepper("Length", if (s.overExisting) 1 else s.frameLen, 1, 48, enabled = !s.overExisting) { s.frameLen = it }
+                Box(Modifier.weight(1f))
+                IconBtn(Icons.Filled.Tune, size = 32.dp, tip = "Interpolation settings of the keyframes: lines, curve, bake, and Off") { ed.vecInterpOpen = true }
+                IconBtn(Icons.Filled.Close, size = 32.dp, tip = "Close the interpolation (the previews are dropped)") { s.end(ed) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                SeriesChip("New frames", !s.overExisting) { s.overExisting = false }
+                SeriesChip("Over empty frames", s.overExisting) { s.overExisting = true }
+                Text("Spacing", fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(start = 10.dp, end = 4.dp))
+                SeriesChip("Linear", s.curve == 0) { s.curve = 0 }
+                SeriesChip("Ease in", s.curve == 1) { s.curve = 1 }
+                SeriesChip("Ease out", s.curve == 2) { s.curve = 2 }
+                SeriesChip("In and out", s.curve == 3) { s.curve = 3 }
+            }
+            if (n > 0 && edges != null) SeriesLine(ed, layer, n)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        edges == null -> "Needs two edge frames that have lines: stand on a frame that has an earlier keyframe, or pick two frames"
+                        n == 0 -> "No empty frames between the edge frames"
+                        s.active >= 0 -> s.label() + " · flip frames to flip previews, tap the notch again to leave"
+                        s.overExisting -> "$n empty frame${if (n == 1) "" else "s"} between the edges · tap a notch to preview it, drag it to move it"
+                        else -> "$n new frame${if (n == 1) "" else "s"} of ${s.frameLen} · tap a notch to preview it, drag it to move it"
+                    },
+                    fontSize = 11.sp, color = Color(0xFFB8B8C4), modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                )
+                IconBtn(Icons.Filled.Check, size = 32.dp, on = edges != null && n > 0, tip = "Apply: create the frames from the previews (one undo step)") { doApply() }
             }
         }
     }

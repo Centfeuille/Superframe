@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            126, "2026-11-30", "One Interpolation button, thinner bar",
+            listOf(
+                "Interpolation drag and Interpolation are now one button on the timeline bar: it turns the drag preview and the interpolation bar on together, and off again.",
+                "The bar opens as a thin single row (what it will make, Apply, close). Tap the arrow at its left to open the options: frames, length, new frames or over empty frames, spacing and the notches. It is also lower than before.",
+                "While a preview is open you can flip between the previews with the arrows of the thin bar.",
+                "Not compiled or run on a device yet.",
+            )
+        ),
+        ReleaseNote(
             125, "2026-11-30", "Transform and Reshape: no rebuild when a drag starts",
             listOf(
                 "Starting to move vector lines no longer redraws every line of the frame first: the picture is copied instead.",

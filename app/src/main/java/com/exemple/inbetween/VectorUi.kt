@@ -61,7 +61,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LineWeight
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Grid4x4
@@ -123,19 +122,18 @@ private fun BarSwitch(both: Boolean, active: Boolean, onActivate: () -> Unit, co
 }
 
 /**
- * The vector buttons on the timeline bar (shown while a vector layer is selected): Interpolation drag and Cutter. Vector drawing is the regular Brush tool and
+ * The vector buttons on the timeline bar (shown while a vector layer is selected): Interpolation (the drag preview and its bar), Line filtering and Cutter. Vector drawing is the regular Brush tool and
  * point selection / editing is the regular Selection tool; their options are in [VectorWidgetBar].
  */
 @Composable
 fun VectorToolStrip(cut: Cut, ed: Editor, buttonSize: Dp, @Suppress("UNUSED_PARAMETER") targets: List<Cel>) {
     if (cut.layer?.vector != true) return
     // Drawing and point selection live on the regular Brush and Selection tools (their vector options are in the widget bar at the bottom of the canvas).
-    IconBtn(Icons.Filled.SwapHoriz, size = buttonSize, on = ed.vecMode == 3, tip = "Interpolation drag: drag to place an in-between of the previous and the current keyframe. Its bar has Fixed, Smooth and the create button. Switch to the Selection tool to pick, transform, warp or displace the preview lines. Tap again to go back to drawing") {
-        val here = ed.vecMode == 3 && ed.tool == 0 // from the Selection tool this returns to the drag tool instead of ending the mode
-        ed.vecXfCancel(); ed.tool = 0; ed.vecMode = if (here) 0 else 3; ed.vecGuideSelected = -1
-    }
-    IconBtn(Icons.Filled.LinearScale, size = buttonSize, on = ed.series.open, tip = "Interpolation: create several in-betweens between two frames. Pick how many frames and how long, new frames or over the empty frames between, the spacing curve, move the notches, tap one to preview and edit it, then Apply. Tap again to close (the keyframe interpolation settings are in the bar's tune button)") {
-        if (ed.series.open) ed.series.close(ed) else ed.series.open = true
+    // One Interpolation button: it turns the drag preview (vecMode 3) and the thin interpolation bar on together; the bar expands to the several-in-betweens options.
+    IconBtn(Icons.Filled.LinearScale, size = buttonSize, on = ed.vecMode == 3 || ed.series.open, tip = "Interpolation: drag to place an in-between of the previous and the current keyframe (Fixed, Smooth and the create button are in its bar). The thin bar above opens up to make several in-betweens at once: how many frames and how long, new frames or over the empty frames between, the spacing curve and the notches (tap one to preview and edit it, then Apply). Switch to the Selection tool to pick, transform, warp or displace the preview lines. Tap again to close") {
+        if (ed.vecMode == 3 && ed.tool != 0) { ed.vecXfCancel(); ed.tool = 0; ed.vecGuideSelected = -1 } // from the Selection / Reshape tool this returns to the drag tool instead of ending the interpolation
+        else if (ed.vecMode == 3 || ed.series.open) ed.series.end(ed)
+        else { ed.vecXfCancel(); ed.tool = 0; ed.vecMode = 3; ed.vecGuideSelected = -1; ed.series.open = true }
     }
     IconBtn(Icons.Filled.Edit, size = buttonSize, on = ed.vecInkOpen, tip = "Line filtering: line weight, wobble, end point variation and texture for the selected keyframes (or the current one)") { ed.vecInkOpen = !ed.vecInkOpen }
     IconBtn(Icons.Filled.ContentCut, size = buttonSize, on = ed.vecMode == 2 && ed.tool == 0, tip = "Cutter: draw across strokes to slice them. Tap again to go back to drawing") {
