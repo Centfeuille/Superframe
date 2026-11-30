@@ -38,6 +38,13 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            127, "2026-11-30", "Interpolation bar on top of the In-between bar",
+            listOf(
+                "The interpolation bar now sits right on top of the In-between bar and is exactly as wide as it.",
+                "Not compiled or run on a device yet.",
+            )
+        ),
+        ReleaseNote(
             126, "2026-11-30", "One Interpolation button, thinner bar",
             listOf(
                 "Interpolation drag and Interpolation are now one button on the timeline bar: it turns the drag preview and the interpolation bar on together, and off again.",

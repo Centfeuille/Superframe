@@ -83,9 +83,12 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -165,6 +168,7 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var falloffOpen by remember { mutableStateOf(false) }
     var smoothBarOpen by remember { mutableStateOf(false) } // interpolation drag: the smoothness slider is shown
+    var dragW by remember { mutableIntStateOf(0) } // width (px) of the drag bar: the interpolation bar on top of it takes the same
     var anchorOpen by remember { mutableStateOf(false) }
     var smoothOpen by remember { mutableStateOf(false) }
     val idx = layer.indexAt(cut.time)
@@ -201,7 +205,7 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     }
     }
     Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) { // the interpolation bar (timeline button) sits above the tool bars
-    if (ed.series.open) VectorSeriesBar(cut, ed, layer)
+    if (ed.series.open && !(prevBar && !sess)) VectorSeriesBar(cut, ed, layer) // with the drag bar showing, the interpolation bar sits on top of it instead (same width)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
     BarSwitch(bothBars, selActive, { ed.tool = 2 }) { // a tap on the dimmed selection bar makes the Selection tool the active function
     Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
@@ -354,10 +358,13 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
         }
     }
     }
-    if (prevBar && !sess) BarSwitch(bothBars, ed.tool == 0, { ed.vecXfCancel(); ed.tool = 0; ed.vecMode = 3 }) { // `tool = 0` from another tool ends the vector modes (Editor.tool setter), so Interpolation drag (vecMode 3) is set again afterwards; the drag controls stay next to the selection bar; a tap on the dimmed drag bar makes Interpolation drag the active function
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
+    if (prevBar && !sess) Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) { // the interpolation bar sits on top of the drag bar, at its width
+    if (ed.series.open && dragW > 0) VectorSeriesBar(cut, ed, layer, with(LocalDensity.current) { dragW.toDp() })
+    BarSwitch(bothBars, ed.tool == 0, { ed.vecXfCancel(); ed.tool = 0; ed.vecMode = 3 }) { // `tool = 0` from another tool ends the vector modes (Editor.tool setter), so Interpolation drag (vecMode 3) is set again afterwards; the drag controls stay next to the selection bar; a tap on the dimmed drag bar makes Interpolation drag the active function
+    Column(Modifier.onSizeChanged { dragW = it.width }.then(if (ed.series.open && ed.series.expanded) Modifier.widthIn(min = 360.dp) else Modifier).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
         if (smoothBarOpen) InterpSmoothRow(ed)
         Row(verticalAlignment = Alignment.CenterVertically) { InterpDragContent(cut, ed, layer, idx, cel, ctx, smoothBarOpen) { smoothBarOpen = !smoothBarOpen } }
+    }
     }
     }
     }

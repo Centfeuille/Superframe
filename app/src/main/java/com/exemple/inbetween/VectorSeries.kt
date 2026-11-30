@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -342,10 +343,11 @@ private fun SeriesLine(ed: Editor, layer: Layer, n: Int) {
 /**
  * The bar of the timeline Interpolation button. It opens thin (one row: what it will make, Apply, close) and expands to the number and length of the frames, new
  * frames or over the empty frames between the edges, the spacing curve and the line with a notch per frame. Shown above the vector widget bar (which carries
- * the preview controls: the drag bar with Fixed / Smooth, or the Selection tool's bar while a preview is edited).
+ * the preview controls: the drag bar with Fixed / Smooth, or the Selection tool's bar while a preview is edited). [width]: the width of the drag bar it sits on
+ * (the bar is then exactly as wide as that one); null = its own width.
  */
 @Composable
-fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer) {
+fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.ui.unit.Dp? = null) {
     val s = ed.series
     val ctx = LocalContext.current
     val edges = vecSeriesEdges(layer, ed, cut.time)
@@ -359,7 +361,7 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer) {
     }
     val curveName = when (s.curve) { 1 -> "Ease in"; 2 -> "Ease out"; 3 -> "In and out"; else -> "Linear" }
     val doApply = { s.createFrames(cut, ed, layer)?.let { toastMessage(ctx, it) }; Unit }
-    Column(Modifier.widthIn(min = if (s.expanded) 380.dp else 300.dp, max = 560.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Column((if (width != null) Modifier.width(width) else Modifier.widthIn(min = if (s.expanded) 380.dp else 300.dp, max = 560.dp)).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(horizontal = 6.dp, vertical = 2.dp)) {
         if (!s.expanded) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconBtn(Icons.Filled.ExpandLess, size = 32.dp, tip = "Show the interpolation options: how many frames, how long, new frames or over empty frames, the spacing and the notches (tap a notch to preview and edit that in-between)") { s.expanded = true }

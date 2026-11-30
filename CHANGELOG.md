@@ -1,3 +1,13 @@
+## 2026-11-30 (5) — The interpolation bar sits on top of the In-between bar, at its width
+- AI model: Claude
+- Category: UI (no `.inb` format change)
+- Request: put the interpolation bar on top of the In-between bar and make it the same width.
+- Change (`VectorWidgetBar`, `VectorUi.kt`): while the drag bar is showing (`prevBar && !sess`) the interpolation bar is no longer centred above both bars; it is stacked directly on top of the drag bar (a `Column` around the drag `BarSwitch`, bottom-aligned in the row, so the drag bar keeps its place and the interpolation bar grows upward). The drag bar reports its width (`dragW`, `onSizeChanged`) and `VectorSeriesBar(..., width)` takes exactly that width (one frame after the bar first appears). The interpolation bar is outside the `BarSwitch`, so it is not dimmed or outlined with the drag bar. While the bar is expanded the drag bar gets a 360 dp minimum width, so the expanded rows always fit; the two stay equal.
+- Unchanged placements: during a Transform / Warp session (no drag bar), with another tool (no preview) and for the early-return tools the bar sits centred above the tool bar as before; `width = null` keeps its own width there.
+- Files: `VectorUi.kt`, `VectorSeries.kt` (new `width` parameter), `WhatsNew.kt` (note 127), `CHANGELOG.md`, `PROJECT_MEMORY.md`.
+- Validation: source review and brace / parenthesis balance only. NOT compiled, NOT run on a device; the layout was not seen on screen.
+- Tablet checks: both bars equal in width and aligned (collapsed and expanded, short and long In-between text, with picked lines); the Selection bar on the left unchanged; a Transform / Warp session (bar centred again); the Reshape tool; left-handed layout; a narrow window.
+
 ## 2026-11-30 (4) — One Interpolation button; the interpolation bar is thinner, collapsible and collapsed by default
 - AI model: Claude
 - Category: UI (no `.inb` format change)
