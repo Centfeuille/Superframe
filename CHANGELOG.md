@@ -1,3 +1,14 @@
+## 2026-11-30 (6) — Merge brush result not shown (regression of the tile copy), Reshape on the toolbar size button, interpolation bar only with the In-between bar
+- AI model: Claude
+- Category: Bug fix (regression from this day's entry (3)) + UI
+- Request: (1) the vector Merge brush shows its result only after another Merge stroke is drawn; (2) Reshape size and strength should be set with the brush size button of the tool bar; (3) the interpolation bar should only appear alongside the In-between bar.
+- (1) Cause: entry (3) made `swapVectorCel` copy the old cel's tiles into the fresh cel (`TileCache.adopt`) whenever the stroke COUNT matched. That is right for a live edit (the same strokes, edited in place afterwards) but `swapVectorCel` is also how Merge, Fill, Cut stretch, the interpolation and others replace a cel with CHANGED strokes (`replaceVectorCel`): a stroke merged into a line keeps the count, so the fresh cel showed the old picture until something rebuilt its tiles (the next stroke). Fix: `swapVectorCel(..., sameStrokes = false)`; only `vecBeginLive` passes `true`. Every other caller builds the tiles from the new strokes again, as before entry (3). Fill, Cut stretch and the interpolation swaps were affected the same way.
+- (2) `ToolPanel` (`Panels.kt`): with the Reshape tool (tool 6) the size button shows the Reshape radius (dot and number) and opens `QuickPanel` with Size (radius, px) and Strength (%) instead of brush size and stabilization; same values as the Reshape options and the compact timeline row (`vecBrushRadius`, `vecBrushStrength`).
+- (3) `VectorWidgetBar` (`VectorUi.kt`): the interpolation bar is shown only stacked on the In-between bar. The centred placements (above another tool's bar, and above the Selection bar during a Transform / Warp session, when the In-between bar is hidden) are removed; the bar comes back with the In-between bar. Leaving the interpolation mode (`vecMode != 3`, e.g. choosing the Brush tool again) closes the bar (`LaunchedEffect`), so it cannot stay open invisibly with the button lit.
+- Files: `Vector.kt`, `CanvasVectorDraw.kt`, `Panels.kt`, `VectorUi.kt`, `WhatsNew.kt` (note 128), `CHANGELOG.md`, `PROJECT_MEMORY.md`.
+- Validation: source review and brace / parenthesis balance only. NOT compiled, NOT run on a device.
+- Tablet checks: Merge brush (the merged line shows at once, also the closing of a ring and a T junction; undo / redo); Fill, Cut stretch and interpolation bake still show their result at once; Transform / Reshape drags still start without a hitch; Reshape tool: size button shows and changes the radius and strength, brush tool: size and stabilization as before; the interpolation bar appears only with the In-between bar (not during a Transform / Warp session, not with another tool) and returns afterwards.
+
 ## 2026-11-30 (5) — The interpolation bar sits on top of the In-between bar, at its width
 - AI model: Claude
 - Category: UI (no `.inb` format change)

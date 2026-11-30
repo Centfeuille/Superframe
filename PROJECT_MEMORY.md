@@ -970,3 +970,9 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 ## 2026-11-30 (5) — Interpolation bar stacked on the drag bar (see CHANGELOG)
 - `VectorSeriesBar(width = ...)` takes the width of the drag bar it sits on (`VectorWidgetBar.dragW`); `null` = its own width (centred placements). The drag bar column must stay the element that carries `onSizeChanged`, and gets `widthIn(min = 360.dp)` while the series bar is expanded.
 - Unverified: not compiled, not run on a device.
+
+## 2026-11-30 (6) — swapVectorCel tile copy only for the same strokes (see CHANGELOG)
+- `swapVectorCel(layer, old, strokes, sameStrokes)`: `sameStrokes = true` ONLY when `strokes` is exactly what `old` shows (`vecBeginLive`); it copies the old tiles. Any caller that passes changed strokes must leave it false so the tiles are rebuilt. `TileCache.adopt` compares counts only and cannot detect changed content.
+- The interpolation bar is drawn only inside the In-between bar's column (`VectorWidgetBar`); `VectorSeriesBar(width = null)` is no longer used anywhere.
+- With the Reshape tool the toolbar size button (`ToolPanel` / `QuickPanel`) edits `vecBrushRadius` / `vecBrushStrength`.
+- Unverified: not compiled, not run on a device.

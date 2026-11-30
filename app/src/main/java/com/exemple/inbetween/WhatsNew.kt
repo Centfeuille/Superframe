@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            128, "2026-11-30", "Merge fix, Reshape size on the toolbar",
+            listOf(
+                "Fixed: a line drawn with Merge on showed up only after the next stroke.",
+                "With the Reshape tool, the brush size button on the tool bar sets the Reshape size and strength.",
+                "The interpolation bar only appears together with the In-between bar.",
+                "Not compiled or run on a device yet.",
+            )
+        ),
+        ReleaseNote(
             127, "2026-11-30", "Interpolation bar on top of the In-between bar",
             listOf(
                 "The interpolation bar now sits right on top of the In-between bar and is exactly as wide as it.",

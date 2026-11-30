@@ -96,7 +96,7 @@ internal fun CanvasCtx.vecBeginLive(sc: VecScope): Boolean {
     for (i in sc.cels.indices) {
         val l = sc.layers[i]; val idx = l.cels.indexOfFirst { it === sc.cels[i] }
         if (idx < 0) return false
-        swapVectorCel(l, sc.cels[i], sc.perCel[i])
+        swapVectorCel(l, sc.cels[i], sc.perCel[i], sameStrokes = true) // the same strokes, edited in place from here on: the tiles are copied
         lives.add(l.cels[idx])
     }
     cut.invalidateStructureCaches()

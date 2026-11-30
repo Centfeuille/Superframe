@@ -2087,14 +2087,17 @@ fun replaceVectorCel(cut: Cut, layer: Layer, index: Int, strokes: List<VectorStr
     cut.record { swapVectorCel(layer, old, strokes) }
 }
 
-/** Not recorded: the caller wraps it in cut.record / a snapshot of its own. */
-fun swapVectorCel(layer: Layer, old: Cel, strokes: List<VectorStroke>) {
+/**
+ * Not recorded: the caller wraps it in cut.record / a snapshot of its own. [sameStrokes] = [strokes] are exactly the strokes [old] already shows (a live edit that
+ * is about to change them in place): the tiles are then copied instead of drawn again. With any other strokes it must stay false, or the copy shows the OLD picture.
+ */
+fun swapVectorCel(layer: Layer, old: Cel, strokes: List<VectorStroke>, sameStrokes: Boolean = false) {
     var shared: Cel? = null
     for (i in layer.cels.indices) {
         val c = layer.cels[i]
         if (!c.sameDrawing(old)) continue
         // The fresh cel's tiles are built here, before it reaches the timeline: the canvas draws a cel only when its tile set exists, so without this the whole layer blinked off until a background rebuild finished.
-        val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; if (!TileCache.adopt(fresh.strokes, old.strokes)) TileCache.get(fresh.strokes); shared = fresh }
+        val n = shared?.let { s -> s.cloneLinked().also { it.dur = c.dur } } ?: Cel(c.dur).also { fresh -> strokes.forEach { fresh.strokes.add(it.toInk()) }; if (!(sameStrokes && TileCache.adopt(fresh.strokes, old.strokes))) TileCache.get(fresh.strokes); shared = fresh }
         n.persistent = c.persistent; n.key = c.key; n.vecCfg = c.vecCfg
         layer.cels[i] = n
     }

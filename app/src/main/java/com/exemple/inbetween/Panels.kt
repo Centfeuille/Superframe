@@ -298,10 +298,15 @@ fun ToolPanel(ed: Editor, cut: Cut, panel: Int, setPanel: (Int) -> Unit) {
             if (AppSettings.toolShown(4, ed.tool)) ToolBtn(ed.tool == 4, "Line / shapes (tap again for options)", { tap(4) }) { Icon(Icons.Filled.HorizontalRule, null, tint = fg(4)) }
             if (AppSettings.toolShown(5, ed.tool)) ToolBtn(ed.tool == 5, "Eyedropper / color picker", { tap(5) }) { Text("◉", color = fg(5), fontSize = 22.sp) }
             if (AppSettings.toolShown(6, ed.tool)) ToolBtn(ed.tool == 6, "Reshape: shift, smoothen or distort lines (tap again for the sub-tools, size and strength)", { tap(6) }) { Icon(ReshapeIcon, null, tint = fg(6)) }
-            Tip("Brush size and stabilization") {
+            Tip(if (ed.tool == 6) "Reshape size and strength" else "Brush size and stabilization") {
                 Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { setPanel(if (panel == 2) 0 else 2) }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size((ed.brush.size.coerceIn(4f, 30f)).dp).clip(CircleShape).background(LightGrey))
-                    Text("${ed.brush.size.roundToInt()}", fontSize = 12.sp)
+                    if (ed.tool == 6) { // Reshape: the size button shows (and sets) the Reshape radius
+                        Box(Modifier.size((ed.vecBrushRadius / 8f).coerceIn(4f, 30f).dp).clip(CircleShape).background(LightGrey))
+                        Text("${ed.vecBrushRadius.roundToInt()}", fontSize = 12.sp)
+                    } else {
+                        Box(Modifier.size((ed.brush.size.coerceIn(4f, 30f)).dp).clip(CircleShape).background(LightGrey))
+                        Text("${ed.brush.size.roundToInt()}", fontSize = 12.sp)
+                    }
                 }
             }
             Tip("Color and palettes") { Box(Modifier.size(44.dp).clip(CircleShape).background(ed.color).border(2.dp, LightGrey, CircleShape).clickable { colorOpen = true }) }
@@ -362,8 +367,13 @@ fun QuickPanel(ed: Editor) {
         Modifier.width(240.dp).clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)).background(Color(0xFF2E2E36)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        NumSlider("Size (px)", b.size.roundToInt(), 1, 300) { v -> ed.update(e) { it.copy(size = v.toFloat()) } }
-        NumSlider("Stabilization", b.stab, 0, 100) { v -> ed.update(e) { it.copy(stab = v) } }
+        if (ed.tool == 6) { // Reshape: the same values as the Reshape options and the fullscreen bar
+            NumSlider("Size (radius, px)", ed.vecBrushRadius.roundToInt(), 4, 250) { ed.vecBrushRadius = it.toFloat() }
+            NumSlider("Strength (%)", (ed.vecBrushStrength * 100f).roundToInt(), 2, 100) { ed.vecBrushStrength = it / 100f }
+        } else {
+            NumSlider("Size (px)", b.size.roundToInt(), 1, 300) { v -> ed.update(e) { it.copy(size = v.toFloat()) } }
+            NumSlider("Stabilization", b.stab, 0, 100) { v -> ed.update(e) { it.copy(stab = v) } }
+        }
     }
 }
 

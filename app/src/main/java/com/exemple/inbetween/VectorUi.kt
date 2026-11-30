@@ -77,6 +77,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.drawscope.DrawTransform
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -150,6 +151,7 @@ fun VectorToolStrip(cut: Cut, ed: Editor, buttonSize: Dp, @Suppress("UNUSED_PARA
  */
 @Composable
 fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
+    LaunchedEffect(ed.vecMode, ed.series.open) { if (ed.series.open && ed.vecMode != 3) ed.series.close(ed) } // the interpolation bar belongs to the In-between bar: leaving the interpolation mode closes it
     val layer = cut.layer?.takeIf { it.vector && it.visible } ?: return
     val selActive = ed.tool == 2
     val bothBars = ed.vecMode == 3 && (ed.tool == 0 || ed.tool == 2 || ed.tool == 6) // (the Reshape tool works on the preview too: then neither bar is the active one and a tap on either goes back to it)  the interpolation preview is up: the selection bar and the drag bar are both shown; the active one is outlined and a tap on the other one makes it the active function
@@ -161,10 +163,7 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val drawBar = ed.vecMode == 0 && ed.tool == 0
     val lineBar = ed.tool == 4 // Line / shapes tool
     val eraseBar = ed.tool == 1 // Eraser
-    if (!pointBar && !dragBar && !drawBar && !lineBar && !eraseBar) { // another tool: only the interpolation bar, when it is open
-        if (ed.series.open) Box(modifier.fillMaxWidth()) { Box(Modifier.align(Alignment.BottomCenter)) { VectorSeriesBar(cut, ed, layer) } }
-        return
-    }
+    if (!pointBar && !dragBar && !drawBar && !lineBar && !eraseBar) return // another tool
     val ctx = LocalContext.current
     var falloffOpen by remember { mutableStateOf(false) }
     var smoothBarOpen by remember { mutableStateOf(false) } // interpolation drag: the smoothness slider is shown
@@ -205,7 +204,6 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     }
     }
     Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) { // the interpolation bar (timeline button) sits above the tool bars
-    if (ed.series.open && !(prevBar && !sess)) VectorSeriesBar(cut, ed, layer) // with the drag bar showing, the interpolation bar sits on top of it instead (same width)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
     BarSwitch(bothBars, selActive, { ed.tool = 2 }) { // a tap on the dimmed selection bar makes the Selection tool the active function
     Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp)) {
