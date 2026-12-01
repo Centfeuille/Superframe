@@ -994,3 +994,6 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-12-01 (2) — Series previews on the timeline / scrub / onion (see CHANGELOG)
 - While `vecMode == 3` on a vector layer the GL plane is off (`gpuPlan` -1): the Compose canvas draws the references, the preview and the onion ghosts of the unselected series previews (`VecSeries.ghostCels`). Timeline ghost frames come from `VecSeries.slots`. Not compiled or run.
+
+## 2026-12-01 (3) — Line names, series timeline push, split (see CHANGELOG)
+- `VectorStroke.name` is the 33rd (index 32) field of the stroke style text; keep new per-line fields APPENDED the same way. Never put a `fillMaxWidth()` child in the hierarchy bar's card: the card stretches to the screen. Series scrubbing must not engage notches while the finger is down. Not compiled or run.

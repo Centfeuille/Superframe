@@ -2646,7 +2646,9 @@ private fun TimelineDrawingTrack(ed: Editor, cut: Cut, layer: Layer, cell: Dp, r
     val cellPx = with(dens) { cell.toPx() }
     Box(Modifier.height(rowH)) {
         // The blank tail is segmented like the frames (one slot per frame, merged into groups when frames are too narrow to tell apart).
-        val used = layer.startOf(layer.cels.size)
+        // Interpolation previews (New frames mode) push the regular frames aside: the layout is the one Apply would make
+        val plan = if (ed.series.open && cut.layer === layer) ed.series.pushPlan(ed, layer, cut.time) else null
+        val used = layer.startOf(layer.cels.size) + (plan?.push ?: 0)
         val tailN = (cut.total() + cut.tail() - used).coerceAtLeast(0)
         if (tailN > 0) Box(
             Modifier.offset(cell * used).width(cell * tailN).height(rowH).padding(vertical = 1.dp).drawBehind {
@@ -2663,12 +2665,21 @@ private fun TimelineDrawingTrack(ed: Editor, cut: Cut, layer: Layer, cell: Dp, r
         )
         Row {
             layer.cels.forEachIndexed { index, cel ->
+                if (plan != null && index == plan.ib) for (i in 0 until plan.n) {
+                    val on = i == ed.series.active
+                    Box(
+                        Modifier.size(cell * plan.len, rowH).padding(1.dp).clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFD0BCFF).copy(alpha = if (on) 0.6f else 0.3f))
+                            .border(1.dp, Color(0xFFD0BCFF).copy(alpha = if (on) 0.9f else 0.5f), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center
+                    ) { Text("${i + 1}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f), maxLines = 1) }
+                }
                 key(cel) {
-                    TimelineCelCell(ed, cut, layer, cel, index, cell, rowH, cellPxUi, ui)
+                    TimelineCelCell(ed, cut, layer, cel, index, cell, rowH, cellPxUi, ui, shrink = if (plan == null) 0 else if (index == plan.ia) plan.fromA else if (index == plan.ib) plan.bShrink else 0)
                 }
             }
         }
-        // Interpolation previews: where the frames would go, as semi-transparent frames (the engaged one stronger)
+        // Over empty frames: the previews sit on those frames, as semi-transparent overlays (the engaged one stronger)
         if (ed.series.open && cut.layer === layer) for (g in ed.series.slots(ed, layer, cut.time)) {
             val on = g.i == ed.series.active
             Box(
@@ -2689,7 +2700,7 @@ private fun TimelineDrawingTrack(ed: Editor, cut: Cut, layer: Layer, cell: Dp, r
 @Composable
 private fun TimelineCelCell(
     ed: Editor, cut: Cut, layer: Layer, cel: Cel, index: Int, cell: Dp, rowH: Dp,
-    cellPxUi: Float, ui: TimelineUiState
+    cellPxUi: Float, ui: TimelineUiState, shrink: Int = 0 // shrink: frames the cell gives up while interpolation previews are shown (display only)
 ) {
     var drag by ui.drag
     var bulkKind by ui.bulkKind
@@ -2703,7 +2714,7 @@ private fun TimelineCelCell(
     // A clone (a later frame sharing an earlier frame's drawing) is light green.
     val isClone = (0 until index.coerceAtMost(layer.cels.size)).any { layer.cels[it].strokes === cel.strokes }
     Box(
-        Modifier.width(cell * cel.dur).height(rowH).padding(1.dp)
+        Modifier.width(cell * (cel.dur - shrink).coerceAtLeast(1)).height(rowH).padding(1.dp)
             .offset { IntOffset(if (currentDrag?.mode == 0) currentDrag.dx.roundToInt() else if (bulkKind == 1 && ed.selCels.contains(cel)) bulkDx.roundToInt() else 0, 0) }
             .alpha(if (currentDrag?.mode == 0 || (bulkKind == 1 && ed.selCels.contains(cel))) 0.55f else 1f)
             .clip(shape)

@@ -262,3 +262,15 @@ val AnchorMoveIcon: ImageVector by lazy {
         }
     }.build()
 }
+
+/** Spacing icons of the interpolation bar: a curve from the lower left (earlier edge) to the upper right (later edge) over faint axes. */
+private fun spacingIcon(name: String, curve: PathBuilder.() -> Unit): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .line(alpha = 0.4f, w = 1.5f) { moveTo(4f, 4f); lineTo(4f, 20f); lineTo(20f, 20f) }
+        .line(block = curve)
+        .build()
+
+val SpacingLinearIcon: ImageVector by lazy { spacingIcon("SpacingLinear") { moveTo(4f, 20f); lineTo(20f, 4f) } }
+val SpacingEaseInIcon: ImageVector by lazy { spacingIcon("SpacingEaseIn") { moveTo(4f, 20f); curveTo(13f, 20f, 17f, 13f, 20f, 4f) } }
+val SpacingEaseOutIcon: ImageVector by lazy { spacingIcon("SpacingEaseOut") { moveTo(4f, 20f); curveTo(7f, 11f, 11f, 4f, 20f, 4f) } }
+val SpacingInOutIcon: ImageVector by lazy { spacingIcon("SpacingInOut") { moveTo(4f, 20f); curveTo(12f, 20f, 12f, 4f, 20f, 4f) } }

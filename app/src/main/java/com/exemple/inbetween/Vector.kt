@@ -148,12 +148,14 @@ data class VectorStroke(
     /** Corner sharpness 0..1 (0 = the usual softly rounded turns). Set by Merge: above 0 the turns of the line are not filleted and bends past about 30-55 degrees stay crisp corners instead of being smoothed into a curve. */
     val joinSharp: Float = 0f,
     /** End point variation 0..0.5 (Line filtering): each end of an open line is moved along the line by a random amount of up to this fraction of its length (shorter or longer), a different one on every keyframe ([endSeed]). Applied only when the outline is drawn; the points are untouched. Interpolated in-betweens carry none. */
-    val endVar: Float = 0f, val endSeed: Int = 0
+    val endVar: Float = 0f, val endSeed: Int = 0,
+    /** Optional name given in the hierarchy list (the 33rd field of the data text; apps that do not know it ignore it). Empty = unnamed. */
+    val name: String = ""
 ) {
     /** The Ink this line was last encoded to ([toInk]): an unchanged line keeps the same Ink, so its parsed form ([Ink.vecStroke]) survives edits of the other lines. */
     @Volatile @JvmField var inkCache: Ink? = null
     fun hasInk() = inkCurve > 0.001f || inkLight > 0.001f || taperIn > 0.001f || taperOut > 0.001f || inkIrr > 0.001f
-    fun hasStyle() = hasInk() || aaSoft > 0.001f || joinSharp > 0.001f || endVar > 0.00005f || fill != 0 || hardness < 0.999f || texId != 0 || texImg != 0 || tipShape != 0 || roundness < 0.999f || tipAngle != 0f || tipFollow
+    fun hasStyle() = hasInk() || aaSoft > 0.001f || joinSharp > 0.001f || endVar > 0.00005f || fill != 0 || hardness < 0.999f || texId != 0 || texImg != 0 || tipShape != 0 || roundness < 0.999f || tipAngle != 0f || tipFollow || name.isNotEmpty()
     fun tipActive() = tipShape == 1 || tipShape == 2 || roundness < 0.99f
     /** Takes the brush's look (anti-aliasing, hardness, texture, tip shape / roundness / angle). */
     fun withBrush(b: Brush) = copy(aa = b.aa, hardness = b.hardness.coerceIn(0f, 1f), texId = b.textureId, texAmt = b.textureAmt, texScale = b.texScale, texInvert = b.texInvert, texImg = b.texImg,
@@ -239,7 +241,7 @@ fun VectorStroke.toInk(): Ink {
     points.forEachIndexed { i, pt -> if (pt.auto && pt.anchor > 0) { m.add((AUTO_FLAG_OFFSET + i).toFloat()); m.add(1f) } } // automatic anchors: AUTO_FLAG_OFFSET + point index
     points.forEachIndexed { i, pt -> if (pt.endpoint && pt.anchor > 0) { m.add((ENDPOINT_FLAG_OFFSET + i).toFloat()); m.add(1f) }; pt.endpointAliases.forEach { r -> if (r in 1..ANCHOR_MAX) { m.add((ENDPOINT_ALIAS_OFFSET + i).toFloat()); m.add(r.toFloat()) } } } // structural endpoint identities, including aliases carried through a join
     points.forEachIndexed { i, pt -> if (pt.junction > 0) { m.add((JUNCTION_OFFSET + i).toFloat()); m.add(pt.junction.toFloat()) } } // junction links: JUNCTION_OFFSET + point index, junction number
-    val ink = Ink(p, color, VECTOR_BRUSH, 5, null, m.toFloatArray(), (if (hasStyle()) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed|$hardness|$texId|$texAmt|$texScale|${if (texInvert) 1 else 0}|$texImg|$tipShape|$roundness|$tipAngle|${if (tipFollow) 1 else 0}|$fill|$fillGap|$fillGrow|${if (fillAcross) 1 else 0}|$fillSeedX|$fillSeedY|$inkCurve|$inkLight|$inkAngle|$taperIn|$taperOut|$inkIrr|$inkIrrScale|$aaSoft|$joinSharp|$endVar|$endSeed"
+    val ink = Ink(p, color, VECTOR_BRUSH, 5, null, m.toFloatArray(), (if (hasStyle()) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed|$hardness|$texId|$texAmt|$texScale|${if (texInvert) 1 else 0}|$texImg|$tipShape|$roundness|$tipAngle|${if (tipFollow) 1 else 0}|$fill|$fillGap|$fillGrow|${if (fillAcross) 1 else 0}|$fillSeedX|$fillSeedY|$inkCurve|$inkLight|$inkAngle|$taperIn|$taperOut|$inkIrr|$inkIrrScale|$aaSoft|$joinSharp|$endVar|$endSeed|${name.replace('|', ' ').replace('\n', ' ')}"
         else if (wobble > 0.01f) "$id|$brushId|$aa|$wobble|$wobbleScale|$wobbleSeed" else if (aa < 0.999f) "$id|$brushId|$aa" else "$id|$brushId").toByteArray(Charsets.UTF_8))
     inkCache = ink
     return ink
@@ -281,7 +283,7 @@ fun Ink.toVectorStroke(): VectorStroke? {
         texInvert = pi(9) == 1, texImg = pi(10), tipShape = pi(11).coerceIn(0, TIP_NAMES.size - 1), roundness = pf(12, 1f).coerceIn(0.1f, 1f), tipAngle = pf(13, 0f), tipFollow = pi(14) == 1,
         fill = pi(15).coerceIn(0, 2), fillGap = pi(16), fillGrow = pi(17), fillAcross = pi(18) == 1, fillSeedX = pf(19, 0f), fillSeedY = pf(20, 0f),
         inkCurve = pf(21, 0f).coerceIn(0f, 1f), inkLight = pf(22, 0f).coerceIn(0f, 1f), inkAngle = pf(23, 315f), taperIn = pf(24, 0f).coerceIn(0f, 0.5f), taperOut = pf(25, 0f).coerceIn(0f, 0.5f),
-        inkIrr = pf(26, 0f).coerceIn(0f, 3f), inkIrrScale = pf(27, 40f).coerceIn(0.5f, 400f), aaSoft = pf(28, 0f).coerceIn(0f, 4f), joinSharp = pf(29, 0f).coerceIn(0f, 1f), endVar = pf(30, 0f).coerceIn(0f, 0.5f), endSeed = pi(31))
+        inkIrr = pf(26, 0f).coerceIn(0f, 3f), inkIrrScale = pf(27, 40f).coerceIn(0.5f, 400f), aaSoft = pf(28, 0f).coerceIn(0f, 4f), joinSharp = pf(29, 0f).coerceIn(0f, 1f), endVar = pf(30, 0f).coerceIn(0f, 0.5f), endSeed = pi(31), name = parts.getOrNull(32)?.trim().orEmpty())
     vecStroke = built
     return built
 }

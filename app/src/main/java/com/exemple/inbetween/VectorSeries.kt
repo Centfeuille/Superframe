@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -265,15 +268,43 @@ class VecSeries {
     /** Where a preview frame would sit on the timeline: [start] / [dur] in timeline frames. */
     class GhostSlot(val i: Int, val start: Int, val dur: Int)
 
-    /** The timeline slots of the previews (drawn as semi-transparent frames): over empty frames they sit on those frames, new frames go in just before the later edge. */
+    /** Over empty frames: the previews sit on those frames (semi-transparent overlays on the timeline). */
     fun slots(ed: Editor, layer: Layer, time: Int): List<GhostSlot> {
-        if (!open || pos.isEmpty()) return emptyList()
+        if (!open || pos.isEmpty() || !overExisting) return emptyList()
         val e = vecSeriesEdges(layer, ed, time) ?: return emptyList()
-        if (overExisting) return pos.indices.take(e.empties.size).map { i -> val idx = e.empties[i]; GhostSlot(i, layer.startOf(idx), layer.cels[idx].dur) }
-        val len = frameLen.coerceAtLeast(1)
-        val fromA = min(max(e.a.dur - 1, 0), pos.size * len)
-        val start0 = layer.startOf(e.ib) - fromA
-        return pos.indices.map { i -> GhostSlot(i, start0 + i * len, len) }
+        return pos.indices.take(e.empties.size).map { i -> val idx = e.empties[i]; GhostSlot(i, layer.startOf(idx), layer.cels[idx].dur) }
+    }
+
+    /**
+     * New frames: how the timeline would look after Apply, so the preview frames can push the regular frames aside. The earlier edge [ia] gives up [fromA] frames, the later
+     * edge [ib] [bShrink] (retime toggle), the [n] preview frames of [len] go in before [ib]; [push] = how far everything from the later edge on moves right (as in [createFrames]).
+     */
+    class PushPlan(val ia: Int, val ib: Int, val fromA: Int, val bShrink: Int, val n: Int, val len: Int) { val push get() = n * len - fromA - bShrink }
+    fun pushPlan(ed: Editor, layer: Layer, time: Int): PushPlan? {
+        if (!open || pos.isEmpty() || overExisting) return null
+        val e = vecSeriesEdges(layer, ed, time) ?: return null
+        val len = frameLen.coerceAtLeast(1); val need = pos.size * len
+        val fromA = min(max(e.a.dur - 1, 0), need)
+        val rest = need - fromA
+        val bShrink = if (ed.rippleRetime && rest > 0) min(max(e.b.dur - 1, 0), rest) else 0
+        return PushPlan(e.ia, e.ib, fromA, bShrink, pos.size, len)
+    }
+
+    /**
+     * Splits the hold of the earlier edge frame: it keeps one frame and the rest become empty frames between the edges (ready for "Over empty frames"). One undo step.
+     * Returns an error message, or null when done.
+     */
+    fun splitEdges(cut: Cut, ed: Editor, layer: Layer): String? {
+        val e = vecSeriesEdges(layer, ed, cut.time) ?: return "Needs two edge frames that have lines"
+        if (e.a.dur <= 1) return "The earlier edge frame lasts one frame, there is nothing to split"
+        val extra = e.a.dur - 1
+        cut.record {
+            e.a.dur = 1
+            val at = layer.cels.indexOfFirst { it === e.a }
+            layer.cels.addAll(at + 1, List(extra) { Cel(1) })
+        }
+        overExisting = true
+        return null
     }
 
     private class Ghost(val a: Cel, val b: Cel, val t: Float, val snap: SeriesSnap?, val cfg: InterpolationConfig, val chosen: Any?, val lock: Any?, val cel: Cel)
@@ -303,15 +334,20 @@ class VecSeries {
     }
 
     /**
-     * The scrub slider: [v] (0 = earlier edge, 1 = later edge). Near a notch it engages that notch's preview (with its own edits), anywhere else it shows the
-     * in-between at that point with the Interpolation drag preview (a notch that was engaged is left first, its edits kept).
+     * The scrub slider: [v] (0 = earlier edge, 1 = later edge) shows the in-between at that point with the Interpolation drag preview. It never moves or engages a notch while the
+     * finger is down (that made the thumb and the preview jump): an engaged notch is left first, its edits kept. [settle] runs when the finger lifts.
      */
-    fun scrub(ed: Editor, v: Float, layer: Int) {
+    fun scrub(ed: Editor, v: Float) {
         val t = v.coerceIn(MIN_T, 1f - MIN_T)
-        val near = pos.indices.minByOrNull { abs(pos[it] - t) }?.takeIf { abs(pos[it] - t) <= 0.02f }
-        if (near != null) { if (near != active || layerId != layer) select(ed, near, layer); return }
         if (active >= 0) disengage(ed, leaveMode = false)
         if (abs(ed.vecDragT - t) > 1e-5f) ed.vecDragT = t
+    }
+
+    /** The finger lifted on [v]: close to a notch, that notch's preview (with its own edits) is engaged. */
+    fun settle(ed: Editor, v: Float, layer: Int) {
+        val t = v.coerceIn(MIN_T, 1f - MIN_T)
+        val near = pos.indices.minByOrNull { abs(pos[it] - t) }?.takeIf { abs(pos[it] - t) <= 0.02f } ?: return
+        select(ed, near, layer)
     }
 
     companion object { const val MIN_T = 0.01f; const val GAP = 0.005f }
@@ -445,18 +481,22 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
                 IconBtn(Icons.Filled.Close, size = 32.dp, tip = "Close the interpolation (the previews are dropped)") { s.end(ed) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                SeriesChip("New frames", !s.overExisting) { s.overExisting = false }
-                SeriesChip("Over empty frames", s.overExisting) { s.overExisting = true }
-                Text("Spacing", fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(start = 10.dp, end = 4.dp))
-                SeriesChip("Linear", s.curve == 0) { s.curve = 0 }
-                SeriesChip("Ease in", s.curve == 1) { s.curve = 1 }
-                SeriesChip("Ease out", s.curve == 2) { s.curve = 2 }
-                SeriesChip("In and out", s.curve == 3) { s.curve = 3 }
+                IconBtn(Icons.Filled.AddBox, size = 32.dp, on = !s.overExisting, tip = "New frames: the previews become new frames just before the later edge frame (they push the following frames)") { s.overExisting = false }
+                IconBtn(Icons.Filled.CheckBoxOutlineBlank, size = 32.dp, on = s.overExisting, tip = "Over empty frames: the previews are drawn onto the empty frames between the edge frames") { s.overExisting = true }
+                IconBtn(Icons.Filled.CallSplit, size = 32.dp, tip = "Split the earlier edge frame: it keeps one frame and the rest of its hold becomes empty frames, then use Over empty frames") {
+                    val msg = s.splitEdges(cut, ed, layer); if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(20.dp).background(Color(0x33FFFFFF)))
+                IconBtn(SpacingLinearIcon, size = 32.dp, on = s.curve == 0, tip = "Spacing: linear (even steps)") { s.curve = 0 }
+                IconBtn(SpacingEaseInIcon, size = 32.dp, on = s.curve == 1, tip = "Spacing: ease in (the previews bunch up near the earlier edge)") { s.curve = 1 }
+                IconBtn(SpacingEaseOutIcon, size = 32.dp, on = s.curve == 2, tip = "Spacing: ease out (the previews bunch up near the later edge)") { s.curve = 2 }
+                IconBtn(SpacingInOutIcon, size = 32.dp, on = s.curve == 3, tip = "Spacing: ease in and out (bunched near both edges)") { s.curve = 3 }
             }
             if (n > 0 && edges != null) SeriesLine(ed, layer, n)
             if (edges != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("A", fontSize = 12.sp, color = Color(0xFFE57373))
-                Slider(ed.vecDragT.coerceIn(0f, 1f), { s.scrub(ed, it, layer.id) }, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp))
+                var raw by remember { mutableStateOf<Float?>(null) } // the finger's own value while dragging, so the thumb never jumps to a notch or to the preview
+                Slider(raw ?: ed.vecDragT.coerceIn(0f, 1f), { raw = it; s.scrub(ed, it) }, onValueChangeFinished = { raw?.let { r -> s.settle(ed, r, layer.id) }; raw = null }, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp))
                 Text("B", fontSize = 12.sp, color = Color(0xFF81C784))
                 Text("${(ed.vecDragT * 100).roundToInt()}%", fontSize = 12.sp, color = Color.White, modifier = Modifier.width(40.dp).padding(start = 6.dp))
             }

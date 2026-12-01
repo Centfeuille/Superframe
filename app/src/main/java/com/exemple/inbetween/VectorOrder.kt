@@ -24,7 +24,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,10 +78,21 @@ object VectorOrder {
     }
 
     /** "(first end point number - last end point number)"; a line end without a number shows a dot, a fill is just "Fill". */
-    fun nameOf(s: VectorStroke): String {
+    fun numbersOf(s: VectorStroke): String {
         if (s.fill != 0) return "Fill"
         fun a(p: VectorPoint?) = if (p != null && p.anchor > 0) p.anchor.toString() else "·"
         return "(${a(s.points.firstOrNull())} - ${a(s.points.lastOrNull())})"
+    }
+    /** The name the line was given, else its end point numbers. */
+    fun nameOf(s: VectorStroke): String = s.name.ifBlank { numbersOf(s) }
+
+    /** Gives the line at [strokeIdx] of the keyframe a name (blank = back to the end point numbers): one undo step. */
+    fun rename(cut: Cut, ed: Editor, ctx: Ctx, strokeIdx: Int, name: String) {
+        val s = ctx.strokes.getOrNull(strokeIdx) ?: return
+        val clean = name.replace('|', ' ').replace('\n', ' ').trim().take(40)
+        if (clean == s.name) return
+        replaceVectorCel(cut, ctx.layer, ctx.idx, ctx.strokes.mapIndexed { i, t -> if (i == strokeIdx) t.copy(name = clean) else t })
+        ed.vecSelCels = vecScope(cut, ed.refAll)?.cels ?: emptyList()
     }
 
     // Permutations are lists of old line indices from the back (drawn first) to the front (drawn last).
@@ -143,11 +157,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val latestBase by rememberUpdatedState(base)
     val latestSel by rememberUpdatedState(sel.firstOrNull() ?: -1)
     LaunchedEffect(listOpen) { if (!listOpen) { listH = 0; dragOrder = null } }
-    fun place(selected: Int, pos: Int) { // pos = row of the list (0 = front)
-        val rest = base.filter { it != selected }.toMutableList()
-        rest.add(pos.coerceIn(0, rest.size), selected)
-        VectorOrder.apply(cut, ed, ctx, rest.reversed())
-    }
+    var renaming by remember { mutableStateOf<Int?>(null) } // stroke index of the line being renamed
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp), horizontalAlignment = Alignment.End) {
         Row(Modifier.onSizeChanged { barW = it.width }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -190,7 +200,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
             VIconBtn(Icons.Filled.VerticalAlignBottom, enabled = VectorOrder.toBack(n, sel) != VectorOrder.identity(n), tip = "Send the selected line to the very back (under all other lines of this keyframe)") { VectorOrder.apply(cut, ed, ctx, VectorOrder.toBack(n, sel)) }
         }
         if (listOpen) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
+            Box(Modifier.width(with(density) { barW.toDp() }).height(1.dp).background(Color(0x33FFFFFF))) // the same width as the bar (fillMaxWidth would stretch the whole card)
             Column(Modifier.width(with(density) { barW.toDp() }).heightIn(max = 260.dp).onGloballyPositioned { listTop = it.positionInRoot().y; listH = it.size.height }.verticalScroll(scroll)) {
                 for ((pos, si) in shown.withIndex()) key(si) {
                     val isSel = si in sel
@@ -200,7 +210,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                     Row(
                         Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(8.dp))
                             .background(if (isSel) Color(0x553F8CFF) else Color.Transparent)
-                            .then(if (single && !isSel) Modifier.clickable { place(sel.first(), pos) } else Modifier)
+                            .clickable { renaming = si }
                             .pointerInput(Unit) {
                                 detectDragGestures(
                                     onDragStart = { dy = 0f },
@@ -219,15 +229,31 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(VectorOrder.nameOf(ctx.strokes[si]), fontSize = 13.sp, color = if (isSel) Color.White else Color(0xFFD0D0D8), modifier = Modifier.weight(1f))
+                        val st = ctx.strokes[si]
+                        Text(VectorOrder.nameOf(st), fontSize = 13.sp, color = if (isSel) Color.White else Color(0xFFD0D0D8), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (st.name.isNotBlank() && st.fill == 0) Text(" " + VectorOrder.numbersOf(st), fontSize = 10.sp, color = Color(0xFF9A9AA8), maxLines = 1)
+                        Box(Modifier.weight(1f))
                         if (pos == 0) Text("front", fontSize = 10.sp, color = Color(0xFF9A9AA8)) else if (pos == n - 1) Text("back", fontSize = 10.sp, color = Color(0xFF9A9AA8))
                     }
                 }
                 Text(
-                    if (single) "Keep holding the name and drop it between lines, drag the highlighted line, or tap a line" else "Select one line to place it in the list",
+                    (if (single) "Keep holding the name and drop it between lines, or drag the highlighted line. " else "Select one line to place it in the list. ") + "Tap a line to rename it",
                     fontSize = 10.sp, color = Color(0xFF9A9AA8), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
+        }
+    }
+    renaming?.let { si ->
+        val st = ctx.strokes.getOrNull(si)
+        if (st == null) renaming = null else {
+            var text by remember(si) { mutableStateOf(st.name) }
+            AlertDialog(
+                onDismissRequest = { renaming = null },
+                title = { Text("Rename line " + VectorOrder.numbersOf(st)) },
+                text = { OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text("Name (empty = the end point numbers)") }) },
+                confirmButton = { TextButton({ VectorOrder.rename(cut, ed, ctx, si, text); renaming = null }) { Text("OK") } },
+                dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } }
+            )
         }
     }
 }

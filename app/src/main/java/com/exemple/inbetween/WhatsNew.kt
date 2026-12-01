@@ -38,6 +38,17 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            133, "2026-12-01", "Line names, smoother scrub slider, previews push frames, split edge frames",
+            listOf(
+                "The hierarchy list is now really as wide as the bar. Tap a line in the list to give it a name (empty = back to the end point numbers). Names are saved with the line and older versions of the app simply ignore them.",
+                "The scrub slider of the interpolation bar no longer jitters: the thumb follows your finger, and a preview is only engaged when you lift your finger close to its notch.",
+                "In New frames mode the preview frames on the timeline now push the regular frames aside, as Apply would.",
+                "New split button next to Over empty frames: the earlier edge frame keeps one frame and the rest of its hold becomes empty frames to draw the previews over.",
+                "New frames, Over empty frames and the spacing choices are icons now, with tooltips.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             132, "2026-12-01", "Interpolation previews on the timeline, scrub slider, previews in the onion skin",
             listOf(
                 "The interpolation previews now show on the timeline as semi-transparent numbered frames where they would go (the engaged one stronger).",
