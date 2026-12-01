@@ -1375,7 +1375,9 @@ data class InbetweenPlace(val fixed: Boolean, val all: Aff = Aff.ID, val lines: 
                           /** Where Fixed pins the preview: the centre the lines had when Fixed was switched on (one for the lines dragged on their own, one for the rest). */
                           val fixedAt: FixedAt? = null, val fixedAtLines: FixedAt? = null,
                           /** Smooth: a turn of more than this (radians) within a short stretch stays a corner (see [relaxStroke]); pi = no corners. */
-                          val cornerRad: Float = SMOOTH_CORNER_RAD) {
+                          val cornerRad: Float = SMOOTH_CORNER_RAD,
+                          /** The follow-up of the transformations made on the other previews of the series (see [AdaptWarp]): applied before everything above. */
+                          val adapt: PreviewWarp? = null) {
     /** The interpolation position of line [id]: its own (dragged with the line picked), else the whole preview's [t]. */
     fun tOf(id: String, t: Float): Float = tLines[id] ?: t
     /** Smoothness 0..1 of line [id] (see [relaxStroke]): its own value, else the whole preview's. */
@@ -1385,7 +1387,7 @@ data class InbetweenPlace(val fixed: Boolean, val all: Aff = Aff.ID, val lines: 
     fun total(id: String): Aff = lines[id]?.let { all.then(it) } ?: all
 
     fun applyTo(s: VectorStroke): VectorStroke {
-        var r = affOnly(s)
+        var r = affOnly(if (adapt != null) adapt.applyTo(s) else s)
         for (step in steps) r = step.applyTo(r)
         return r
     }

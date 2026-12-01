@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            134, "2026-12-01", "Ghost line with circles and ellipses, clearer hierarchy selection, previews follow each other's transformations",
+            listOf(
+                "A circle or ellipse drawn over a ghost line (or over a ghost circle) now takes the ghost's numbers: a round outline has no bends for the numbers to land on, so they are placed round the ring by their progress, turned to where the ghost's numbers are.",
+                "The lines selected on the canvas are shown much clearer in the hierarchy list (strong highlight, a bright mark, bold name), and the list scrolls to them when it opens.",
+                "A transformation applied to one interpolation preview (Transform, Warp, handle moves) now carries over to the other previews: each follows it by a share that is full at the transformed preview and fades to nothing at the edge frames. It updates as you apply further changes, shows in the onion skin ghosts, and is used when the frames are created.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             133, "2026-12-01", "Line names, smoother scrub slider, previews push frames, split edge frames",
             listOf(
                 "The hierarchy list is now really as wide as the bar. Tap a line in the list to give it a name (empty = back to the end point numbers). Names are saved with the line and older versions of the app simply ignore them.",

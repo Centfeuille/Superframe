@@ -997,3 +997,6 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-12-01 (3) — Line names, series timeline push, split (see CHANGELOG)
 - `VectorStroke.name` is the 33rd (index 32) field of the stroke style text; keep new per-line fields APPENDED the same way. Never put a `fillMaxWidth()` child in the hierarchy bar's card: the card stretches to the screen. Series scrubbing must not engage notches while the finger is down. Not compiled or run.
+
+## 2026-12-01 (4) — Round ghost lines, preview adaptation (see CHANGELOG)
+- Rings are numbered from a ghost at detected apexes; when there are fewer than the ghost's tips the numbers are placed by progress (`AutoAnchors.layout`). A transformation on one series preview reaches the others through `InbetweenPlace.adapt` / `AdaptWarp` (tent weight over the notch positions); any new consumer of the series' per-notch place must use `VecSeries.placeOf` / `Editor.inbetweenPlace()`. Not compiled or run.

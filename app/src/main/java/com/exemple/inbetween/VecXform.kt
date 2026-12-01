@@ -294,12 +294,34 @@ private fun applyOffsets(s: VectorStroke, o: LineOffsets): VectorStroke {
  * and a warp step ([offsets]: per line id, how far its points were pushed along the line), which stays on its lines when the interpolation is dragged, instead
  * of being a fixed field the lines slide through (that made them wobble).
  */
-class PreviewWarp(val ids: Set<String>?, val deform: VecDeform?, val lockWeight: Boolean, val offsets: Map<String, LineOffsets>? = null) {
-    fun applyTo(s: VectorStroke): VectorStroke {
+open class PreviewWarp(val ids: Set<String>?, val deform: VecDeform?, val lockWeight: Boolean, val offsets: Map<String, LineOffsets>? = null) {
+    open fun applyTo(s: VectorStroke): VectorStroke {
         val off = offsets
         if (off != null) return off[s.id]?.let { applyOffsets(s, it) } ?: s
         val d = deform ?: return s
         if (ids != null && s.id !in ids) return s
         return vecDeform(listOf(s), vecAllKeys(listOf(s)), d, lockWeight, true).first()
+    }
+}
+
+/**
+ * The follow-up of the transformations made on OTHER interpolation previews of the series: each source ([place] = the Transform / Warp / handle moves made on that preview,
+ * [weight] = how much of it reaches this preview, 1 at the source's own position falling to 0 at the edge frames) displaces every point of the line by that share of what the
+ * source does to the same point. Applied before the preview's own placement ([InbetweenPlace.adapt]). Lines the source's steps cannot be applied to point for point are left as they are.
+ */
+class AdaptWarp(val sources: List<Pair<InbetweenPlace, Float>>) : PreviewWarp(null, null, false) {
+    override fun applyTo(s: VectorStroke): VectorStroke {
+        val n = s.points.size
+        if (n == 0 || sources.isEmpty()) return s
+        val dx = FloatArray(n); val dy = FloatArray(n)
+        var any = false
+        for ((place, w) in sources) {
+            val m = place.applyTo(s)
+            if (m.points.size != n) continue
+            for (i in 0 until n) { dx[i] += w * (m.points[i].x - s.points[i].x); dy[i] += w * (m.points[i].y - s.points[i].y) }
+            any = true
+        }
+        if (!any) return s
+        return s.copy(points = s.points.mapIndexed { i, p -> p.copy(x = p.x + dx[i], y = p.y + dy[i]) })
     }
 }

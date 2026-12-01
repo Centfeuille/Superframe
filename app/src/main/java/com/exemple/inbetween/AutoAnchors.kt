@@ -522,6 +522,27 @@ object AutoAnchors {
                 tipU.add(v); tipX.add(tmp[0]); tipY.add(tmp[1]); placeNum.add(wantNum[q])
             }
         }
+        // A round outline (circle, ellipse) has fewer bends than the ghost has numbers, so the numbers would have nothing to land on: they are placed round the ring by their
+        // progress instead, turned to where the ghost's own numbers are when those positions are known (the shape tools make rings with no bends at all)
+        if (ring && d != null && !plan.fresh && !plan.place && plan.toPlanU == null && plan.tips.size > tipU.size) {
+            val tmp = FloatArray(2)
+            var bestR = 0f
+            if (plan.tips.size >= 3 && plan.tips.all { it.x != 0f || it.y != 0f }) {
+                val gx = plan.tips.map { it.x }.average().toFloat(); val gy = plan.tips.map { it.y }.average().toFloat()
+                var cx = 0f; var cy = 0f
+                for (k in 0 until 24) { pointAt(d, k / 24f, tmp); cx += tmp[0]; cy += tmp[1] }
+                cx /= 24f; cy /= 24f
+                var bestC = Float.MAX_VALUE
+                for (k in 0 until 72) {
+                    val r = k / 72f
+                    var c = 0f
+                    for (t in plan.tips) { pointAt(d, (t.u + r) % 1f, tmp); c += hypot((tmp[0] - cx) - (t.x - gx), (tmp[1] - cy) - (t.y - gy)) }
+                    if (c < bestC) { bestC = c; bestR = r }
+                }
+            }
+            tipU.clear(); tipX.clear(); tipY.clear()
+            for (t in plan.tips) { val u = (t.u + bestR) % 1f; pointAt(d, u, tmp); tipU.add(u); tipX.add(tmp[0]); tipY.add(tmp[1]) }
+        }
         val tk = tipU.size
 
         // pair them with the plan's tips, in order
@@ -770,17 +791,17 @@ object AutoAnchors {
         val fwd = a <= b
         val tmp = FloatArray(2)
         val raw = ArrayList<PlanTip>()
-        fun add(num: Int, u: Float) { if (num !in blocked) raw.add(PlanTip(num, if (fwd) u else 1f - u)) }
-        add(a, 0f); add(b, 1f)
+        fun add(num: Int, u: Float, x: Float, y: Float) { if (num !in blocked) raw.add(PlanTip(num, if (fwd) u else 1f - u, 0f, x, y)) }
+        add(a, 0f, g.points.first().x, g.points.first().y); add(b, 1f, g.points.last().x, g.points.last().y)
         for (i in 1 until gn - 1) {
             val p = g.points[i]
             if (p.anchor !in 1..ANCHOR_MAX) continue
             project(gd, p.x, p.y, tmp)
-            add(p.anchor, tmp[0])
+            add(p.anchor, tmp[0], p.x, p.y)
         }
         if (raw.isEmpty()) return null
         val squeeze = 1f - 1f / max(raw.size, 2)
-        return Plan(0, 0, raw.map { PlanTip(it.num, it.u * squeeze) }.sortedBy { it.u }, false)
+        return Plan(0, 0, raw.map { PlanTip(it.num, it.u * squeeze, 0f, it.x, it.y) }.sortedBy { it.u }, false)
     }
 
     /**
@@ -822,7 +843,7 @@ object AutoAnchors {
             for (p in g.points) {
                 if (p.anchor !in 1..ANCHOR_MAX || p.anchor in blocked) continue
                 project(gd, p.x, p.y, tmp)
-                tips.add(PlanTip(p.anchor, if (fwd) tmp[0] else 1f - tmp[0]))
+                tips.add(PlanTip(p.anchor, if (fwd) tmp[0] else 1f - tmp[0], 0f, p.x, p.y))
             }
         }
         if (start == 0 && end == 0 && tips.isEmpty()) return null

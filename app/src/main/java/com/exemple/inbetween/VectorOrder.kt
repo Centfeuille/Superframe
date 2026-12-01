@@ -157,6 +157,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val latestBase by rememberUpdatedState(base)
     val latestSel by rememberUpdatedState(sel.firstOrNull() ?: -1)
     LaunchedEffect(listOpen) { if (!listOpen) { listH = 0; dragOrder = null } }
+    LaunchedEffect(listOpen, sel) { if (listOpen) { val first = base.indexOfFirst { it in sel }; if (first > 0) scroll.scrollTo(((first - 1) * rowPx).toInt().coerceAtLeast(0)) } } // the selected lines are brought into view
     var renaming by remember { mutableStateOf<Int?>(null) } // stroke index of the line being renamed
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp), horizontalAlignment = Alignment.End) {
         Row(Modifier.onSizeChanged { barW = it.width }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +210,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                     var dy by remember { mutableStateOf(0f) }
                     Row(
                         Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(8.dp))
-                            .background(if (isSel) Color(0x553F8CFF) else Color.Transparent)
+                            .background(if (isSel) Color(0xAA3F8CFF) else Color.Transparent)
                             .clickable { renaming = si }
                             .pointerInput(Unit) {
                                 detectDragGestures(
@@ -230,7 +231,8 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val st = ctx.strokes[si]
-                        Text(VectorOrder.nameOf(st), fontSize = 13.sp, color = if (isSel) Color.White else Color(0xFFD0D0D8), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (isSel) Box(Modifier.padding(end = 6.dp).width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(Color.White)) // a bright mark on every selected line
+                        Text(VectorOrder.nameOf(st), fontSize = 13.sp, fontWeight = if (isSel) androidx.compose.ui.text.font.FontWeight.Bold else null, color = if (isSel) Color.White else Color(0xFFB0B0BC), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (st.name.isNotBlank() && st.fill == 0) Text(" " + VectorOrder.numbersOf(st), fontSize = 10.sp, color = Color(0xFF9A9AA8), maxLines = 1)
                         Box(Modifier.weight(1f))
                         if (pos == 0) Text("front", fontSize = 10.sp, color = Color(0xFF9A9AA8)) else if (pos == n - 1) Text("back", fontSize = 10.sp, color = Color(0xFF9A9AA8))

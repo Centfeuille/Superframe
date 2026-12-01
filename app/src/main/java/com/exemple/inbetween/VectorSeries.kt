@@ -226,7 +226,7 @@ class VecSeries {
         val base = e.a.vecCfg ?: InterpolationConfig()
         val cfg = base.copy(mode = if (base.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else base.mode)
         val sa = e.a.vectorStrokes(); val sb = e.b.vectorStrokes()
-        val made = List(n) { i -> VectorInterpolation.interpolateConfigured(sa, sb, cfg, pos[i].coerceIn(0f, 1f), chosen, true, snaps[i]?.toPlace(ed.vecLockWeight)) }
+        val made = List(n) { i -> VectorInterpolation.interpolateConfigured(sa, sb, cfg, pos[i].coerceIn(0f, 1f), chosen, true, placeOf(ed, i, adaptSources(ed, i))) }
         var firstNew = -1
         if (overExisting) {
             val swapped = ArrayList<Pair<Cel, Cel>>()
@@ -307,7 +307,42 @@ class VecSeries {
         return null
     }
 
-    private class Ghost(val a: Cel, val b: Cel, val t: Float, val snap: SeriesSnap?, val cfg: InterpolationConfig, val chosen: Any?, val lock: Any?, val cel: Cel)
+    private class Ghost(val a: Cel, val b: Cel, val t: Float, val snap: SeriesSnap?, val cfg: InterpolationConfig, val chosen: Any?, val lock: Any?, val adapt: List<Pair<InbetweenPlace, Float>>, val cel: Cel)
+
+    // ----- a transformation made on one preview carries over to the others -----
+
+    /** How much of notch [k]'s transformation reaches notch [j]: 1 at [k]'s own position, falling in a straight line to 0 at the edge frames. */
+    private fun reach(j: Int, k: Int): Float {
+        val pj = pos[j]; val pk = pos[k]
+        return (if (pj < pk) pj / pk.coerceAtLeast(0.01f) else (1f - pj) / (1f - pk).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+    }
+
+    /** What was done to the shape of notch [k]'s preview (Transform / Warp steps, handle moves): the live session for the engaged notch, else its saved values. Null = nothing. */
+    private fun sourceOf(ed: Editor, k: Int): InbetweenPlace? =
+        if (k == active) {
+            if (ed.vecPlaceAll.isIdentity && ed.vecPlaceLines.isEmpty() && ed.vecPlaceSteps.isEmpty()) null
+            else InbetweenPlace(false, ed.vecPlaceAll, ed.vecPlaceLines, ed.vecLockWeight, steps = ed.vecPlaceSteps)
+        } else snaps[k]?.takeIf { !it.all.isIdentity || it.lines.isNotEmpty() || it.steps.isNotEmpty() }?.let { InbetweenPlace(false, it.all, it.lines, ed.vecLockWeight, steps = it.steps) }
+
+    private fun adaptSources(ed: Editor, j: Int): List<Pair<InbetweenPlace, Float>> {
+        if (!open || j !in pos.indices) return emptyList()
+        val out = ArrayList<Pair<InbetweenPlace, Float>>()
+        for (k in pos.indices) {
+            if (k == j) continue
+            val w = reach(j, k); if (w <= 0.001f) continue
+            sourceOf(ed, k)?.let { out.add(it to w) }
+        }
+        return out
+    }
+
+    /** The follow-up of notch [j]'s preview to the transformations applied on the other previews (null = none): set as [InbetweenPlace.adapt]. */
+    fun adaptFor(ed: Editor, j: Int): PreviewWarp? = adaptSources(ed, j).let { if (it.isEmpty()) null else AdaptWarp(it) }
+
+    /** The full placement of notch [j]'s saved preview: its own values plus the follow-up of the other previews. */
+    private fun placeOf(ed: Editor, j: Int, sources: List<Pair<InbetweenPlace, Float>>): InbetweenPlace? {
+        val own = snaps[j]?.toPlace(ed.vecLockWeight)
+        return if (sources.isEmpty()) own else (own ?: InbetweenPlace(false, lockWeight = ed.vecLockWeight)).copy(adapt = AdaptWarp(sources))
+    }
 
     /** The drawings of the previews that are NOT engaged, with their position between the edges, for the onion skin (cached until their inputs change). */
     fun ghostCels(ed: Editor, layer: Layer, time: Int): List<Pair<Cel, Float>> {
@@ -322,11 +357,12 @@ class VecSeries {
         for (i in pos.indices) {
             if (i == active) continue
             val t = pos[i].coerceIn(0f, 1f); val sn = snaps[i]
+            val adapt = adaptSources(ed, i)
             var g = ghosts[i]
-            if (g == null || g.a !== e.a || g.b !== e.b || g.t != t || g.snap !== sn || g.cfg != cfg || g.chosen != chosen || g.lock != ed.vecLockWeight) {
-                val made = VectorInterpolation.interpolateConfigured(e.a.vectorStrokes(), e.b.vectorStrokes(), cfg, t, chosen, true, sn?.toPlace(ed.vecLockWeight))
+            if (g == null || g.a !== e.a || g.b !== e.b || g.t != t || g.snap !== sn || g.cfg != cfg || g.chosen != chosen || g.lock != ed.vecLockWeight || g.adapt != adapt) {
+                val made = VectorInterpolation.interpolateConfigured(e.a.vectorStrokes(), e.b.vectorStrokes(), cfg, t, chosen, true, placeOf(ed, i, adapt))
                 val cel = Cel(1); made.forEach { cel.strokes.add(it.toInk()) }
-                g = Ghost(e.a, e.b, t, sn, cfg, chosen, ed.vecLockWeight, cel); ghosts[i] = g
+                g = Ghost(e.a, e.b, t, sn, cfg, chosen, ed.vecLockWeight, adapt, cel); ghosts[i] = g
             }
             out.add(g.cel to t)
         }

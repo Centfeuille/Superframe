@@ -1079,8 +1079,13 @@ class Editor : ViewModel() {
     val vecFixedAll = FixedAt()                         // where Fixed pins the preview (see FixedAt): the lines dragged on their own / the rest
     val vecFixedLines = FixedAt()
     fun resetPlace() { vecFixedAll.clear(); vecFixedLines.clear(); vecPlaceAll = Aff.ID; vecPlaceLines = emptyMap(); vecPlaceSteps = emptyList(); vecSmoothAll = 0f; vecSmoothCorner = SMOOTH_CORNER_RAD; vecSmoothLines = emptyMap(); vecDragTLines = emptyMap() }
-    fun inbetweenPlace(): InbetweenPlace? = if (vecDragFixed || !vecPlaceAll.isIdentity || vecPlaceLines.isNotEmpty() || vecPlaceSteps.isNotEmpty() || vecSmoothAll > 0.001f || vecSmoothLines.isNotEmpty() || vecDragTLines.isNotEmpty())
-        InbetweenPlace(vecDragFixed, vecPlaceAll, vecPlaceLines, vecLockWeight, vecSmoothAll, vecSmoothLines, vecDragTLines, vecPlaceSteps, vecFixedAll, vecFixedLines, vecSmoothCorner) else null
+    fun inbetweenPlace(): InbetweenPlace? {
+        val own = if (vecDragFixed || !vecPlaceAll.isIdentity || vecPlaceLines.isNotEmpty() || vecPlaceSteps.isNotEmpty() || vecSmoothAll > 0.001f || vecSmoothLines.isNotEmpty() || vecDragTLines.isNotEmpty())
+            InbetweenPlace(vecDragFixed, vecPlaceAll, vecPlaceLines, vecLockWeight, vecSmoothAll, vecSmoothLines, vecDragTLines, vecPlaceSteps, vecFixedAll, vecFixedLines, vecSmoothCorner) else null
+        // an engaged preview of the interpolation series follows the transformations made on the other previews (VecSeries.adaptFor)
+        val adapt = if (series.open && series.active >= 0) series.adaptFor(this, series.active) else null
+        return if (adapt == null) own else (own ?: InbetweenPlace(false, lockWeight = vecLockWeight)).copy(adapt = adapt)
+    }
     var vecGhostPick by mutableStateOf(false)           // "Select ghost line": the next pen tap on a vector layer picks the ghost line nearest to it (it is pinned as the shown one)
     var vecSelCut by mutableStateOf(false)              // selection tool "Cut": a stroke across lines slices them (new end anchors where cut)
     var vecAnchorMove by mutableStateOf(false)          // selection tool "Move anchor": pick a numbered point and slide it along its line (the line keeps its shape)
