@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NavigateBefore
 import androidx.compose.material.icons.filled.NavigateNext
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -118,7 +119,9 @@ class VecSeries {
     var curve by mutableIntStateOf(0)                  // spacing of the notches: 0 Linear, 1 Ease in, 2 Ease out, 3 Ease in and out
     var pos by mutableStateOf<List<Float>>(emptyList()) // where each notch sits between the edge frames (0 = earlier edge, 1 = later edge), ascending
     var active by mutableIntStateOf(-1)                // the notch whose preview is engaged, -1 = none
+    var rev by mutableIntStateOf(0)                    // bumped when a preview's transformation is reset (the previews that follow it, and the bar, redraw)
     private var layerId = -1
+    private val lastSources = HashMap<Int, List<Pair<InbetweenPlace, Float>>>() // per notch: what the other previews' transformations did to it the last time it was NOT transformed itself (a transformed preview keeps this)
     private val ghosts = HashMap<Int, Ghost>()         // per notch: its interpolated drawing, kept while its inputs stay the same (onion skin of the unselected previews)
     private val snaps = HashMap<Int, SeriesSnap>()     // per notch: the preview's own session values (Fixed, Smooth, transforms, warps, positions of single lines)
 
@@ -133,7 +136,7 @@ class VecSeries {
     fun label(): String = "Frame ${active + 1} of ${pos.size} · ${((pos.getOrNull(active) ?: 0f) * 100).roundToInt()}%"
 
     /** New count / curve / edges: the notches go back to the curve's spacing and every preview is dropped. */
-    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
+    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); lastSources.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
 
     /** Moves notch [i] along the line, keeping the order; an engaged notch moves its preview along. */
     fun setPos(ed: Editor, i: Int, v: Float) {
@@ -188,7 +191,7 @@ class VecSeries {
         if (leaveMode && ed.vecMode == 3) { if (ed.tool != 0) ed.tool = 0; ed.vecMode = 0 }
     }
 
-    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); open = false; expanded = false }
+    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); lastSources.clear(); open = false; expanded = false }
 
     /**
      * Ends the interpolation altogether (the one timeline button, the bar's close and Apply): previews dropped, the bar closed and the interpolation mode (the
@@ -311,12 +314,6 @@ class VecSeries {
 
     // ----- a transformation made on one preview carries over to the others -----
 
-    /** How much of notch [k]'s transformation reaches notch [j]: 1 at [k]'s own position, falling in a straight line to 0 at the edge frames. */
-    private fun reach(j: Int, k: Int): Float {
-        val pj = pos[j]; val pk = pos[k]
-        return (if (pj < pk) pj / pk.coerceAtLeast(0.01f) else (1f - pj) / (1f - pk).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-    }
-
     /** What was done to the shape of notch [k]'s preview (Transform / Warp steps, handle moves): the live session for the engaged notch, else its saved values. Null = nothing. */
     private fun sourceOf(ed: Editor, k: Int): InbetweenPlace? =
         if (k == active) {
@@ -324,14 +321,39 @@ class VecSeries {
             else InbetweenPlace(false, ed.vecPlaceAll, ed.vecPlaceLines, ed.vecLockWeight, steps = ed.vecPlaceSteps)
         } else snaps[k]?.takeIf { !it.all.isIdentity || it.lines.isNotEmpty() || it.steps.isNotEmpty() }?.let { InbetweenPlace(false, it.all, it.lines, ed.vecLockWeight, steps = it.steps) }
 
+    /**
+     * True when preview [k] was transformed by hand (Transform, Warp, Puppet Warp, Reshape or handle moves). Such a preview is highlighted on the notch line, is never changed
+     * by what is done to the other previews, and its own transformation is what the previews before and after it follow. Reset gives it back to the plain interpolation.
+     */
+    fun isTransformed(ed: Editor, k: Int): Boolean = k in pos.indices && sourceOf(ed, k) != null
+
+    /** Resets the transformation of the engaged preview (Transform / Warp / Puppet / Reshape steps and handle moves; Fixed, smoothness and per-line positions stay): it behaves like any untransformed preview again and follows the others. */
+    fun resetTransform(ed: Editor) {
+        if (active < 0) return
+        if (ed.vecXf != null) ed.vecXfCancel()
+        ed.vecPlaceAll = Aff.ID; ed.vecPlaceLines = emptyMap(); ed.vecPlaceSteps = emptyList()
+        saveActive(ed)
+        lastSources.remove(active)
+        rev++
+    }
+
+    /**
+     * What the transformed previews do to notch [j]. A transformed preview is locked: it keeps what it showed when it was transformed (its last follow-up), so nothing done to the
+     * other previews can change it. An untransformed one follows the nearest transformed preview on each side, blended by position (the edge frames count as "no change"): next to a
+     * transformed preview it shows its full transformation, and it fades out in a straight line towards the next transformed preview or the edge frame.
+     */
     private fun adaptSources(ed: Editor, j: Int): List<Pair<InbetweenPlace, Float>> {
         if (!open || j !in pos.indices) return emptyList()
-        val out = ArrayList<Pair<InbetweenPlace, Float>>()
-        for (k in pos.indices) {
-            if (k == j) continue
-            val w = reach(j, k); if (w <= 0.001f) continue
-            sourceOf(ed, k)?.let { out.add(it to w) }
-        }
+        if (sourceOf(ed, j) != null) return lastSources[j] ?: emptyList()
+        var kl = -1; var kr = -1
+        for (k in j - 1 downTo 0) if (sourceOf(ed, k) != null) { kl = k; break }
+        for (k in j + 1 until pos.size) if (sourceOf(ed, k) != null) { kr = k; break }
+        val pl = if (kl >= 0) pos[kl] else 0f; val pr = if (kr >= 0) pos[kr] else 1f
+        val span = (pr - pl).coerceAtLeast(0.01f)
+        val out = ArrayList<Pair<InbetweenPlace, Float>>(2)
+        if (kl >= 0) { val w = ((pr - pos[j]) / span).coerceIn(0f, 1f); if (w > 0.001f) sourceOf(ed, kl)?.let { out.add(it to w) } }
+        if (kr >= 0) { val w = ((pos[j] - pl) / span).coerceIn(0f, 1f); if (w > 0.001f) sourceOf(ed, kr)?.let { out.add(it to w) } }
+        lastSources[j] = out
         return out
     }
 
@@ -449,6 +471,7 @@ private fun SeriesLine(ed: Editor, layer: Layer, n: Int) {
         Canvas(Modifier.fillMaxSize()) {
             val pad = 20.dp.toPx(); val span = (size.width - 2 * pad).coerceAtLeast(1f); val y = 13.dp.toPx()
             fun xOf(v: Float) = pad + v * span
+            @Suppress("UNUSED_VARIABLE") val redraw = s.rev // a reset of a transformation redraws the line
             drawLine(edge, Offset(pad, y), Offset(pad + span, y), strokeWidth = 2.dp.toPx())
             val paint = android.graphics.Paint().apply { isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER; textSize = 11.sp.toPx() }
             // the edge frames: the earlier one red, the later one green, like the onion skins of the preview
@@ -457,9 +480,12 @@ private fun SeriesLine(ed: Editor, layer: Layer, n: Int) {
             drawContext.canvas.nativeCanvas.drawText("A", pad, y + 26.dp.toPx(), paint); drawContext.canvas.nativeCanvas.drawText("B", pad + span, y + 26.dp.toPx(), paint)
             for (i in s.pos.indices) {
                 val x = xOf(s.pos[i]); val on = i == s.active
-                drawLine(if (on) Color(0xFFD0BCFF) else Color.White, Offset(x, y - 11.dp.toPx()), Offset(x, y + 11.dp.toPx()), strokeWidth = (if (on) 4.dp else 2.5.dp).toPx())
-                if (on) drawCircle(Color(0xFFD0BCFF), 6.dp.toPx(), Offset(x, y))
-                paint.color = if (on) android.graphics.Color.rgb(208, 188, 255) else android.graphics.Color.WHITE
+                val tr = s.isTransformed(ed, i) // transformed previews are amber (and locked); the engaged one keeps its purple ring
+                val tone = if (tr) Color(0xFFFFB74D) else if (on) Color(0xFFD0BCFF) else Color.White
+                drawLine(tone, Offset(x, y - 11.dp.toPx()), Offset(x, y + 11.dp.toPx()), strokeWidth = (if (on || tr) 4.dp else 2.5.dp).toPx())
+                if (tr) drawCircle(Color(0xFFFFB74D), 6.dp.toPx(), Offset(x, y))
+                if (on) { if (tr) drawCircle(Color(0xFFD0BCFF), 9.dp.toPx(), Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) else drawCircle(Color(0xFFD0BCFF), 6.dp.toPx(), Offset(x, y)) }
+                paint.color = if (tr) android.graphics.Color.rgb(255, 183, 77) else if (on) android.graphics.Color.rgb(208, 188, 255) else android.graphics.Color.WHITE
                 drawContext.canvas.nativeCanvas.drawText("${i + 1}", x, y + 26.dp.toPx(), paint)
             }
         }
@@ -485,6 +511,8 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
     LaunchedEffect(s.active) {
         if (s.active >= 0) snapshotFlow { ed.vecMode }.collect { if (it != 3) s.disengage(ed, leaveMode = false) } // the interpolation mode was left by another button
     }
+    @Suppress("UNUSED_VARIABLE") val trRev = s.rev // a reset recomposes the bar
+    val trActive = s.active >= 0 && s.isTransformed(ed, s.active) // the engaged preview was transformed: highlighted, locked, and it can be reset
     val curveName = when (s.curve) { 1 -> "Ease in"; 2 -> "Ease out"; 3 -> "In and out"; else -> "Linear" }
     val doApply = { s.createFrames(cut, ed, layer)?.let { toastMessage(ctx, it) }; Unit }
     Column((if (width != null) Modifier.width(width) else Modifier.widthIn(min = if (s.expanded) 380.dp else 300.dp, max = 560.dp)).clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(horizontal = 6.dp, vertical = 2.dp)) {
@@ -493,13 +521,14 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
                 IconBtn(Icons.Filled.ExpandLess, size = 32.dp, tip = "Show the interpolation options: how many frames, how long, new frames or over empty frames, the spacing and the notches (tap a notch to preview and edit that in-between)") { s.expanded = true }
                 Text(
                     when {
-                        s.active >= 0 -> s.label()
+                        s.active >= 0 -> s.label() + (if (trActive) " · transformed" else "")
                         edges == null -> "Interpolation · needs two keyframes that have lines"
                         n == 0 -> "Interpolation · no empty frames between the edge frames"
                         else -> "Interpolation · $n ${if (s.overExisting) "empty" else "new"} frame${if (n == 1) "" else "s"} · $curveName"
                     },
                     fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
                 )
+                if (trActive) IconBtn(Icons.Filled.Refresh, size = 32.dp, on = true, tip = "Reset the transformation of this preview: it becomes a plain interpolation again and follows the other transformed previews") { s.resetTransform(ed) }
                 if (s.active >= 0) {
                     IconBtn(Icons.Filled.NavigateBefore, size = 32.dp, tip = "Previous preview") { s.flip(ed, -1) }
                     IconBtn(Icons.Filled.NavigateNext, size = 32.dp, tip = "Next preview") { s.flip(ed, 1) }
@@ -513,6 +542,7 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
                 SeriesStepper("Frames", n, 1, 48, enabled = !s.overExisting) { s.count = it }
                 SeriesStepper("Length", if (s.overExisting) 1 else s.frameLen, 1, 48, enabled = !s.overExisting) { s.frameLen = it }
                 Box(Modifier.weight(1f))
+                if (trActive) IconBtn(Icons.Filled.Refresh, size = 32.dp, on = true, tip = "Reset the transformation of this preview: it becomes a plain interpolation again and follows the other transformed previews") { s.resetTransform(ed) }
                 IconBtn(Icons.Filled.Tune, size = 32.dp, tip = "Interpolation settings of the keyframes: lines, curve, bake, and Off") { ed.vecInterpOpen = true }
                 IconBtn(Icons.Filled.Close, size = 32.dp, tip = "Close the interpolation (the previews are dropped)") { s.end(ed) }
             }
@@ -541,6 +571,7 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
                     when {
                         edges == null -> "Needs two edge frames that have lines: stand on a frame that has an earlier keyframe, or pick two frames"
                         n == 0 -> "No empty frames between the edge frames"
+                        s.active >= 0 && trActive -> s.label() + " · transformed (locked): the other previews no longer change it · Reset gives it back"
                         s.active >= 0 -> s.label() + " · flip frames to flip previews, tap the notch again to leave"
                         s.overExisting -> "$n empty frame${if (n == 1) "" else "s"} between the edges · tap a notch to preview it, drag it to move it"
                         else -> "$n new frame${if (n == 1) "" else "s"} of ${s.frameLen} · tap a notch to preview it, drag it to move it"

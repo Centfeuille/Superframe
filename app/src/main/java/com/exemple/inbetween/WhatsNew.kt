@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            135, "2026-12-01", "Transformed interpolation previews are marked, locked and can be reset",
+            listOf(
+                "A preview you transformed (Transform, Warp, Puppet Warp, Reshape) is now marked in amber on the interpolation bar's notch line, and the other previews can no longer change it: it keeps exactly the shape you gave it.",
+                "The previews before and after a transformed one that you did not transform yourself follow it live: next to it they show its full transformation, fading in a straight line towards the next transformed preview or the edge frame (they no longer add up several transformations).",
+                "With a transformed preview selected, a Reset button on the bar gives it back to the plain interpolation; it then follows the other transformed previews again.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             134, "2026-12-01", "Ghost line with circles and ellipses, clearer hierarchy selection, previews follow each other's transformations",
             listOf(
                 "A circle or ellipse drawn over a ghost line (or over a ghost circle) now takes the ghost's numbers: a round outline has no bends for the numbers to land on, so they are placed round the ring by their progress, turned to where the ghost's numbers are.",
