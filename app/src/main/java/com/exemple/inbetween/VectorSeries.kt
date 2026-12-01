@@ -110,6 +110,20 @@ fun vecSeriesEdges(layer: Layer, ed: Editor, time: Int): SeriesEdges? {
 /** The Interpolation drag / preview machinery takes its two end frames from the series while a notch is engaged (see [vecDragRefs]). */
 fun vecUsesRefs(layer: Layer, ed: Editor, time: Int): Boolean = ed.series.engagedFor(layer.id) || vecRefSelected(layer, ed, time).isNotEmpty()
 
+/**
+ * The two shapes a preview is interpolated between when transformed previews exist: [a] and [b] are the strokes of the nearest transformed preview before / after it (or of the
+ * edge frame A / B when there is none), at the positions [pl] and [pr] on the A-B line. The preview at position t is the interpolation of [a] and [b] at [uAt] (t).
+ */
+class SeriesRoute(val a: List<VectorStroke>, val b: List<VectorStroke>, val pl: Float, val pr: Float) {
+    fun uAt(t: Float): Float = ((t - pl) / (pr - pl).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+}
+
+/** Compares by identity: a key for caches that must not compare big stroke lists by content. */
+private class IdKey(val o: Any?) {
+    override fun equals(other: Any?): Boolean = other is IdKey && other.o === o
+    override fun hashCode(): Int = System.identityHashCode(o)
+}
+
 class VecSeries {
     var open by mutableStateOf(false)                  // the bar is shown
     var expanded by mutableStateOf(false)              // the full bar (count, spacing, notches); false = the thin one-row bar, which is how it opens
@@ -122,7 +136,9 @@ class VecSeries {
     var rev by mutableIntStateOf(0)                    // bumped when a preview's transformation is reset (the previews that follow it, and the bar, redraw)
     private var layerId = -1
     private var sig: List<Any?>? = null               // the inputs the notches were last laid out for (see [sync])
-    private val lastSources = HashMap<Int, List<Pair<InbetweenPlace, Float>>>() // per notch: what the other previews' transformations did to it the last time it was NOT transformed itself (a transformed preview keeps this)
+    private val frozen = HashMap<Int, SeriesRoute?>()  // per notch: the route (two shapes) it was interpolated through the last time it was NOT transformed itself; a transformed preview keeps it, so nothing done to the others changes it (null = plain A-B)
+    private val finals = HashMap<Int, Pair<Any, List<VectorStroke>>>() // per transformed notch: its finished strokes, kept while its inputs stay the same (they are the shapes its neighbours interpolate through)
+    private val brackets = HashMap<Int, Pair<Any, SeriesRoute?>>()    // per pair of neighbouring transformed previews: the route between them
     private val ghosts = HashMap<Int, Ghost>()         // per notch: its interpolated drawing, kept while its inputs stay the same (onion skin of the unselected previews)
     private val snaps = HashMap<Int, SeriesSnap>()     // per notch: the preview's own session values (Fixed, Smooth, transforms, warps, positions of single lines)
 
@@ -137,7 +153,7 @@ class VecSeries {
     fun label(): String = "Frame ${active + 1} of ${pos.size} · ${((pos.getOrNull(active) ?: 0f) * 100).roundToInt()}%"
 
     /** New count / curve / edges: the notches go back to the curve's spacing and every preview is dropped. */
-    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); lastSources.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
+    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); frozen.clear(); finals.clear(); brackets.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
 
     /**
      * Starts the series again ([reset]) only when its inputs changed: layer, edge frames, mode, count or spacing. It is called from an effect of the bar, and the bar leaves and
@@ -146,6 +162,7 @@ class VecSeries {
      */
     fun sync(ed: Editor, layer: Int, a: Cel?, b: Cel?, over: Boolean, n: Int, curve: Int) {
         val key = listOf(layer, a, b, over, n, curve)
+        layerId = layer
         if (key == sig && pos.size == n) return
         sig = key
         reset(ed, n)
@@ -204,7 +221,7 @@ class VecSeries {
         if (leaveMode && ed.vecMode == 3) { if (ed.tool != 0) ed.tool = 0; ed.vecMode = 0 }
     }
 
-    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); lastSources.clear(); sig = null; open = false; expanded = false }
+    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); frozen.clear(); finals.clear(); brackets.clear(); sig = null; open = false; expanded = false }
 
     /**
      * Ends the interpolation altogether (the one timeline button, the bar's close and Apply): previews dropped, the bar closed and the interpolation mode (the
@@ -239,10 +256,8 @@ class VecSeries {
         if (ed.vecXf != null) ed.vecXfApply() // a Transform / Warp still open on the engaged preview is part of it
         saveActive(ed)
         val chosen = vecSelectedLinesIn(ed, e.b)
-        val base = e.a.vecCfg ?: InterpolationConfig()
-        val cfg = base.copy(mode = if (base.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else base.mode)
-        val sa = e.a.vectorStrokes(); val sb = e.b.vectorStrokes()
-        val made = List(n) { i -> VectorInterpolation.interpolateConfigured(sa, sb, cfg, pos[i].coerceIn(0f, 1f), chosen, true, placeOf(ed, i, adaptSources(ed, i))) }
+        val cfg = seriesCfg(e)
+        val made = List(n) { i -> strokesOf(ed, e, cfg, chosen, i) }
         var firstNew = -1
         if (overExisting) {
             val swapped = ArrayList<Pair<Cel, Cel>>()
@@ -323,9 +338,9 @@ class VecSeries {
         return null
     }
 
-    private class Ghost(val a: Cel, val b: Cel, val t: Float, val snap: SeriesSnap?, val cfg: InterpolationConfig, val chosen: Any?, val lock: Any?, val adapt: List<Pair<InbetweenPlace, Float>>, val cel: Cel)
+    private class Ghost(val key: Any, val cel: Cel)
 
-    // ----- a transformation made on one preview carries over to the others -----
+    // ----- transformed previews -----
 
     /** What was done to the shape of notch [k]'s preview (Transform / Warp steps, handle moves): the live session for the engaged notch, else its saved values. Null = nothing. */
     private fun sourceOf(ed: Editor, k: Int): InbetweenPlace? =
@@ -336,47 +351,98 @@ class VecSeries {
 
     /**
      * True when preview [k] was transformed by hand (Transform, Warp, Puppet Warp, Reshape or handle moves). Such a preview is highlighted on the notch line, is never changed
-     * by what is done to the other previews, and its own transformation is what the previews before and after it follow. Reset gives it back to the plain interpolation.
+     * by what is done to the other previews, and the previews before and after it are interpolated through it. Reset gives it back to the plain interpolation.
      */
     fun isTransformed(ed: Editor, k: Int): Boolean = k in pos.indices && sourceOf(ed, k) != null
 
-    /** Resets the transformation of the engaged preview (Transform / Warp / Puppet / Reshape steps and handle moves; Fixed, smoothness and per-line positions stay): it behaves like any untransformed preview again and follows the others. */
+    /** Resets the transformation of the engaged preview (Transform / Warp / Puppet / Reshape steps and handle moves; Fixed, smoothness and per-line positions stay): it behaves like any untransformed preview again and is interpolated through the transformed ones. */
     fun resetTransform(ed: Editor) {
         if (active < 0) return
         if (ed.vecXf != null) ed.vecXfCancel()
         ed.vecPlaceAll = Aff.ID; ed.vecPlaceLines = emptyMap(); ed.vecPlaceSteps = emptyList()
         saveActive(ed)
-        lastSources.remove(active)
+        frozen.remove(active)
         rev++
     }
 
-    /**
-     * What the transformed previews do to notch [j]. A transformed preview is locked: it keeps what it showed when it was transformed (its last follow-up), so nothing done to the
-     * other previews can change it. An untransformed one follows the nearest transformed preview on each side, blended by position (the edge frames count as "no change"): next to a
-     * transformed preview it shows its full transformation, and it fades out in a straight line towards the next transformed preview or the edge frame.
-     */
-    private fun adaptSources(ed: Editor, j: Int): List<Pair<InbetweenPlace, Float>> {
-        if (!open || j !in pos.indices) return emptyList()
-        if (sourceOf(ed, j) != null) return lastSources[j] ?: emptyList()
-        var kl = -1; var kr = -1
-        for (k in j - 1 downTo 0) if (sourceOf(ed, k) != null) { kl = k; break }
-        for (k in j + 1 until pos.size) if (sourceOf(ed, k) != null) { kr = k; break }
-        val pl = if (kl >= 0) pos[kl] else 0f; val pr = if (kr >= 0) pos[kr] else 1f
-        val span = (pr - pl).coerceAtLeast(0.01f)
-        val out = ArrayList<Pair<InbetweenPlace, Float>>(2)
-        if (kl >= 0) { val w = ((pr - pos[j]) / span).coerceIn(0f, 1f); if (w > 0.001f) sourceOf(ed, kl)?.let { out.add(it to w) } }
-        if (kr >= 0) { val w = ((pos[j] - pl) / span).coerceIn(0f, 1f); if (w > 0.001f) sourceOf(ed, kr)?.let { out.add(it to w) } }
-        lastSources[j] = out
+    // ----- the previews interpolate THROUGH the transformed ones -----
+
+    private fun seriesCfg(e: SeriesEdges): InterpolationConfig {
+        val base = e.a.vecCfg ?: InterpolationConfig()
+        return base.copy(mode = if (base.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else base.mode)
+    }
+
+    private fun ownPlace(ed: Editor, k: Int): InbetweenPlace? = if (k == active) ed.placeOwn() else snaps[k]?.toPlace(ed.vecLockWeight)
+
+    /** Changes whenever the finished shape of the transformed preview [k] could change (the live session for the engaged one, else its saved values). */
+    private fun wpStamp(ed: Editor, k: Int): Any =
+        if (k == active) listOf(ed.vecPlaceAll, ed.vecPlaceLines, IdKey(ed.vecPlaceSteps), ed.vecLockWeight, ed.vecDragFixed, ed.vecSmoothAll, ed.vecSmoothLines, ed.vecDragTLines, pos[k], IdKey(frozen[k]))
+        else listOf(IdKey(snaps[k]), pos[k], IdKey(frozen[k]), ed.vecLockWeight)
+
+    /** [place] with the single-line positions (absolute positions on the A-B line) turned into positions between the two shapes of [r]. */
+    fun localPlace(place: InbetweenPlace, r: SeriesRoute): InbetweenPlace =
+        if (place.tLines.isEmpty()) place else place.copy(tLines = place.tLines.mapValues { r.uAt(it.value) })
+
+    private fun strokesBetween(e: SeriesEdges, cfg: InterpolationConfig, r: SeriesRoute?, t: Float, place: InbetweenPlace?, chosen: Set<Int>?): List<VectorStroke> =
+        VectorInterpolation.interpolateConfigured(r?.a ?: e.a.vectorStrokes(), r?.b ?: e.b.vectorStrokes(), cfg, r?.uAt(t) ?: t, chosen, true, if (r != null && place != null) localPlace(place, r) else place)
+
+    /** The finished strokes of transformed preview [k]: the route it had when it was last untransformed, then its own transformation. */
+    private fun finalOf(ed: Editor, e: SeriesEdges, cfg: InterpolationConfig, k: Int): List<VectorStroke> {
+        val stamp = listOf(IdKey(e.a), IdKey(e.b), cfg, wpStamp(ed, k))
+        finals[k]?.let { if (it.first == stamp) return it.second }
+        val out = strokesBetween(e, cfg, frozen[k], pos[k], ownPlace(ed, k), null)
+        finals[k] = stamp to out
         return out
     }
 
-    /** The follow-up of notch [j]'s preview to the transformations applied on the other previews (null = none): set as [InbetweenPlace.adapt]. */
-    fun adaptFor(ed: Editor, j: Int): PreviewWarp? = adaptSources(ed, j).let { if (it.isEmpty()) null else AdaptWarp(it) }
+    /**
+     * The route at position [t]: the shapes of the nearest transformed preview before and after it (the edge frames A and B when there is none), so the previews between
+     * them are interpolated through the transformed ones instead of straight from A to B. Null = no transformed preview: the plain interpolation of A and B. [skip] = a notch
+     * that is not a waypoint (the one being shown).
+     */
+    private fun bracket(ed: Editor, e: SeriesEdges, cfg: InterpolationConfig, t: Float, skip: Int): SeriesRoute? {
+        var kl = -1; var kr = -1
+        for (k in pos.indices) {
+            if (k == skip || sourceOf(ed, k) == null) continue
+            if (pos[k] < t - 1e-4f) kl = k else { kr = k; break } // a transformed preview at exactly t is the right end (u = 1): its own shape shows
+        }
+        if (kl < 0 && kr < 0) return null
+        val key = (kl + 1) * 1000 + (kr + 1)
+        val stamp = listOf(IdKey(e.a), IdKey(e.b), cfg, kl, kr, if (kl >= 0) wpStamp(ed, kl) else null, if (kr >= 0) wpStamp(ed, kr) else null)
+        brackets[key]?.let { if (it.first == stamp) return it.second }
+        val r = SeriesRoute(
+            if (kl >= 0) finalOf(ed, e, cfg, kl) else e.a.vectorStrokes(), if (kr >= 0) finalOf(ed, e, cfg, kr) else e.b.vectorStrokes(),
+            if (kl >= 0) pos[kl] else 0f, if (kr >= 0) pos[kr] else 1f
+        )
+        brackets[key] = stamp to r
+        return r
+    }
 
-    /** The full placement of notch [j]'s saved preview: its own values plus the follow-up of the other previews. */
-    private fun placeOf(ed: Editor, j: Int, sources: List<Pair<InbetweenPlace, Float>>): InbetweenPlace? {
-        val own = snaps[j]?.toPlace(ed.vecLockWeight)
-        return if (sources.isEmpty()) own else (own ?: InbetweenPlace(false, lockWeight = ed.vecLockWeight)).copy(adapt = AdaptWarp(sources))
+    /** The route of preview [j] at [t]. A transformed preview is locked: it keeps the route it had when it was last untransformed. */
+    private fun routedFor(ed: Editor, e: SeriesEdges, cfg: InterpolationConfig, j: Int, t: Float): SeriesRoute? {
+        if (sourceOf(ed, j) != null) return frozen[j]
+        val r = bracket(ed, e, cfg, t, j)
+        frozen[j] = r
+        return r
+    }
+
+    /** The finished strokes of preview [i] (live values for the engaged one): through the transformed previews, with its own transformation on top. Used for the onion ghosts and Apply. */
+    private fun strokesOf(ed: Editor, e: SeriesEdges, cfg: InterpolationConfig, chosen: Set<Int>?, i: Int): List<VectorStroke> {
+        val t = pos[i].coerceIn(0f, 1f)
+        val route = if (chosen != null) null else routedFor(ed, e, cfg, i, t)
+        return strokesBetween(e, cfg, route, t, ownPlace(ed, i), chosen)
+    }
+
+    /**
+     * The route the shown Interpolation preview is made with (null = plain: the two frames, interpolated as before). While a preview is engaged: its own route; otherwise (the
+     * scrub slider, the drag with no preview engaged) the route at the dragged position, so scrubbing runs A -> transformed previews -> B.
+     */
+    fun previewRoute(ed: Editor, layer: Layer, time: Int, chosen: Set<Int>?): SeriesRoute? {
+        if (!open || pos.isEmpty() || chosen != null || layerId != layer.id) return null
+        val e = vecSeriesEdges(layer, ed, time) ?: return null
+        if (pos.size != (if (overExisting) e.empties.size else count)) return null
+        val cfg = seriesCfg(e)
+        return if (engagedFor(layer.id)) routedFor(ed, e, cfg, active, ed.vecDragT) else bracket(ed, e, cfg, ed.vecDragT, -1)
     }
 
     /** The drawings of the previews that are NOT engaged, with their position between the edges, for the onion skin (cached until their inputs change). */
@@ -386,18 +452,18 @@ class VecSeries {
         val n = if (overExisting) e.empties.size else count
         if (pos.size != n) return emptyList()
         val chosen = vecSelectedLinesIn(ed, e.b)
-        val base = e.a.vecCfg ?: InterpolationConfig()
-        val cfg = base.copy(mode = if (base.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else base.mode)
+        val cfg = seriesCfg(e)
         val out = ArrayList<Pair<Cel, Float>>()
         for (i in pos.indices) {
             if (i == active) continue
-            val t = pos[i].coerceIn(0f, 1f); val sn = snaps[i]
-            val adapt = adaptSources(ed, i)
+            val t = pos[i].coerceIn(0f, 1f)
+            val route = if (chosen != null) null else routedFor(ed, e, cfg, i, t)
+            val key = listOf(IdKey(e.a), IdKey(e.b), t, IdKey(snaps[i]), cfg, chosen, ed.vecLockWeight, IdKey(route))
             var g = ghosts[i]
-            if (g == null || g.a !== e.a || g.b !== e.b || g.t != t || g.snap !== sn || g.cfg != cfg || g.chosen != chosen || g.lock != ed.vecLockWeight || g.adapt != adapt) {
-                val made = VectorInterpolation.interpolateConfigured(e.a.vectorStrokes(), e.b.vectorStrokes(), cfg, t, chosen, true, placeOf(ed, i, adapt))
+            if (g == null || g.key != key) {
+                val made = strokesBetween(e, cfg, route, t, ownPlace(ed, i), chosen)
                 val cel = Cel(1); made.forEach { cel.strokes.add(it.toInk()) }
-                g = Ghost(e.a, e.b, t, sn, cfg, chosen, ed.vecLockWeight, adapt, cel); ghosts[i] = g
+                g = Ghost(key, cel); ghosts[i] = g
             }
             out.add(g.cel to t)
         }

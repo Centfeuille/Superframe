@@ -1079,13 +1079,12 @@ class Editor : ViewModel() {
     val vecFixedAll = FixedAt()                         // where Fixed pins the preview (see FixedAt): the lines dragged on their own / the rest
     val vecFixedLines = FixedAt()
     fun resetPlace() { vecFixedAll.clear(); vecFixedLines.clear(); vecPlaceAll = Aff.ID; vecPlaceLines = emptyMap(); vecPlaceSteps = emptyList(); vecSmoothAll = 0f; vecSmoothCorner = SMOOTH_CORNER_RAD; vecSmoothLines = emptyMap(); vecDragTLines = emptyMap() }
-    fun inbetweenPlace(): InbetweenPlace? {
-        val own = if (vecDragFixed || !vecPlaceAll.isIdentity || vecPlaceLines.isNotEmpty() || vecPlaceSteps.isNotEmpty() || vecSmoothAll > 0.001f || vecSmoothLines.isNotEmpty() || vecDragTLines.isNotEmpty())
+    /** The placement made of this session's own values (Fixed, Smooth, transforms, warps, single-line positions); null = nothing was done to the preview. */
+    fun placeOwn(): InbetweenPlace? =
+        if (vecDragFixed || !vecPlaceAll.isIdentity || vecPlaceLines.isNotEmpty() || vecPlaceSteps.isNotEmpty() || vecSmoothAll > 0.001f || vecSmoothLines.isNotEmpty() || vecDragTLines.isNotEmpty())
             InbetweenPlace(vecDragFixed, vecPlaceAll, vecPlaceLines, vecLockWeight, vecSmoothAll, vecSmoothLines, vecDragTLines, vecPlaceSteps, vecFixedAll, vecFixedLines, vecSmoothCorner) else null
-        // an engaged preview of the interpolation series follows the transformations made on the other previews (VecSeries.adaptFor)
-        val adapt = if (series.open && series.active >= 0) series.adaptFor(this, series.active) else null
-        return if (adapt == null) own else (own ?: InbetweenPlace(false, lockWeight = vecLockWeight)).copy(adapt = adapt)
-    }
+    /** The placement of the shown preview. The interpolation bar's follow-up of the transformed previews is not part of it: it changes which two shapes are interpolated (see [VecSeries.previewRoute]). */
+    fun inbetweenPlace(): InbetweenPlace? = placeOwn()
     var vecGhostPick by mutableStateOf(false)           // "Select ghost line": the next pen tap on a vector layer picks the ghost line nearest to it (it is pinned as the shown one)
     var vecSelCut by mutableStateOf(false)              // selection tool "Cut": a stroke across lines slices them (new end anchors where cut)
     var vecAnchorMove by mutableStateOf(false)          // selection tool "Move anchor": pick a numbered point and slide it along its line (the line keeps its shape)

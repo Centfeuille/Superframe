@@ -1006,3 +1006,6 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-12-01 (6) — Series bar effect must not reset on re-entry (see CHANGELOG)
 - `VectorSeriesBar` is hidden while a vector Transform session runs (`if (prevBar && !sess)` in `VectorWidgetBar`), so its effects run again when it returns. `VecSeries.sync` (inputs recorded in `sig`) replaced the direct `reset` call: the previews, notch positions and engaged notch survive the bar leaving and returning. Any new effect in that bar must be safe to run again with unchanged inputs. Not compiled or run.
+
+## 2026-12-01 (7) — Previews interpolate through the transformed ones (see CHANGELOG)
+- SUPERSEDES the displacement-blend follow-up (`adaptSources` / `AdaptWarp`) of 2026-12-01 (5). Transformed previews are waypoints: `VecSeries.bracket` / `routedFor` / `previewRoute` give the two shapes (`SeriesRoute`) a preview is interpolated between; transformed previews keep their `frozen` route; `finalOf` is a transformed waypoint's finished strokes. `Editor.inbetweenPlace()` = `placeOwn()` (no follow-up). Anything that shows or creates a series preview must go through `strokesOf` / `previewRoute`, never plain A-B interpolation. Not compiled or run.

@@ -367,14 +367,20 @@ internal fun CanvasCtx.previewStrokes(pl: Layer, joints: Boolean, place: Inbetwe
         val r = vecDragRefs(pl, ed, cut.time)
         if (r == null) emptyList<VectorStroke>() else {
             val pm = (r.a.vecCfg ?: InterpolationConfig()).mode.let { if (it == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else it }
-            VectorInterpolation.interpolateConfigured(r.a.vectorStrokes(), r.b.vectorStrokes(), cfgOf(r.a.vecCfg, pm), ed.vecDragT, vecSelectedLinesIn(ed, r.b), false, place)
+            val chosen = vecSelectedLinesIn(ed, r.b)
+            val route = ed.series.previewRoute(ed, pl, cut.time, chosen) // transformed previews of the interpolation bar: interpolate through them
+            if (route == null) VectorInterpolation.interpolateConfigured(r.a.vectorStrokes(), r.b.vectorStrokes(), cfgOf(r.a.vecCfg, pm), ed.vecDragT, chosen, false, place)
+            else VectorInterpolation.interpolateConfigured(route.a, route.b, cfgOf(r.a.vecCfg, pm), route.uAt(ed.vecDragT), null, false, place?.let { ed.series.localPlace(it, route) })
         }
     } else {
         val pi = pl.indexAt(cut.time)
         if (pi < 1) emptyList<VectorStroke>() else {
             val pc = pl.cels[pi - 1]; val cc = pl.cels[pi]
             val pm = (pc.vecCfg ?: InterpolationConfig()).mode.let { if (it == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else it }
-            VectorInterpolation.interpolateConfigured(pc.vectorStrokes(), cc.vectorStrokes(), cfgOf(pc.vecCfg, pm), ed.vecDragT, vecSelectedLineIndices(cut, ed, cc).takeIf { it.isNotEmpty() }, false, place) // only the selected lines when there is a selection
+            val chosen = vecSelectedLineIndices(cut, ed, cc).takeIf { it.isNotEmpty() } // only the selected lines when there is a selection
+            val route = ed.series.previewRoute(ed, pl, cut.time, chosen) // scrubbing the interpolation bar: A -> transformed previews -> B
+            if (route == null) VectorInterpolation.interpolateConfigured(pc.vectorStrokes(), cc.vectorStrokes(), cfgOf(pc.vecCfg, pm), ed.vecDragT, chosen, false, place)
+            else VectorInterpolation.interpolateConfigured(route.a, route.b, cfgOf(pc.vecCfg, pm), route.uAt(ed.vecDragT), null, false, place?.let { ed.series.localPlace(it, route) })
         }
     }
 }

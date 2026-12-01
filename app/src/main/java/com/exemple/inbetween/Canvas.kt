@@ -175,7 +175,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         LaunchedEffect(vxNow) { if (vxNow != null) snapshotFlow { vxNow.rev }.collect { vecXfRefresh() } }
         LaunchedEffect(cut.time, ed.tool, cut.layerId, vxNow) { if (vxNow != null && (ed.tool != 2 || vecXfCtx[0] != cut.time || vecXfCtx[1] != cut.layerId)) vecXfCancelNow() }
         val vecPreviewCfg = vecPrevLayer?.let { layer -> guideSourceFor(layer)?.first?.vecCfg }
-        val vecPreviewKeys = arrayOf<Any?>(vecPrevLayer, cut.time, ed.vecDragT, ed.vecDragFixed, ed.vecPlaceAll, ed.vecPlaceLines, ed.vecPlaceSteps, vecJointsOn, ed.vecLockWeight, ed.vecSmoothAll, ed.vecSmoothLines, ed.vecSmoothCorner, ed.vecDragTLines, ed.series.active, ed.series.rev, vecPrevLayer?.cels?.size, vecPreviewCfg, tick, ed.vecSel, ed.vecSelCels, ed.selCels.toList())
+        val vecPreviewKeys = arrayOf<Any?>(vecPrevLayer, cut.time, ed.vecDragT, ed.vecDragFixed, ed.vecPlaceAll, ed.vecPlaceLines, ed.vecPlaceSteps, vecJointsOn, ed.vecLockWeight, ed.vecSmoothAll, ed.vecSmoothLines, ed.vecSmoothCorner, ed.vecDragTLines, ed.series.active, ed.series.rev, ed.series.pos, vecPrevLayer?.cels?.size, vecPreviewCfg, tick, ed.vecSel, ed.vecSelCels, ed.selCels.toList())
         val vecPreview = remember(*vecPreviewKeys) {
             val pl = vecPrevLayer
             val fixedCtx = Pair(cut.time, pl)

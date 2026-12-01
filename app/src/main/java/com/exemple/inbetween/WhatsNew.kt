@@ -38,6 +38,15 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            137, "2026-12-01", "Interpolation previews run through the transformed previews",
+            listOf(
+                "A transformed preview now acts like a keyframe between the edge frames: the previews before it are interpolated from the first edge frame to it, the ones after it from it to the last edge frame (and between two transformed previews, between them). This works for every kind of transformation, including Warp, Puppet Warp and Reshape.",
+                "The scrub slider and the Interpolation drag with no preview engaged follow the same path: A, then each transformed preview, then B.",
+                "Transformed previews stay locked: changing another preview never alters them, and Apply creates the same frames you see.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             136, "2026-12-01", "A transformation applied to an interpolation preview is kept",
             listOf(
                 "Applying a Transform, Warp or Puppet Warp to a preview of the interpolation bar no longer wipes it: the bar was reset every time it came back on screen after the transform bar closed, which dropped every preview and its transformation. The previews are now only started again when the number of frames, the spacing, the mode or the edge frames change.",
