@@ -38,6 +38,13 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            136, "2026-12-01", "A transformation applied to an interpolation preview is kept",
+            listOf(
+                "Applying a Transform, Warp or Puppet Warp to a preview of the interpolation bar no longer wipes it: the bar was reset every time it came back on screen after the transform bar closed, which dropped every preview and its transformation. The previews are now only started again when the number of frames, the spacing, the mode or the edge frames change.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             135, "2026-12-01", "Transformed interpolation previews are marked, locked and can be reset",
             listOf(
                 "A preview you transformed (Transform, Warp, Puppet Warp, Reshape) is now marked in amber on the interpolation bar's notch line, and the other previews can no longer change it: it keeps exactly the shape you gave it.",

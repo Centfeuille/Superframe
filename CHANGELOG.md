@@ -1,3 +1,13 @@
+## 2026-12-01 (6) — Fix: applying a transform on an interpolation preview reset every preview
+- AI model: Claude
+- Category: Bug fix (no `.inb` change; session state only)
+- Cause (found by reading the code, not by running it): `VectorWidgetBar` composes the interpolation bar inside `if (prevBar && !sess)`; while a Transform / Warp / Puppet session runs (`sess`) the whole column, with `VectorSeriesBar`, leaves the screen, and when Apply closes the session it enters again. The bar's `LaunchedEffect(layer.id, edges?.a, edges?.b, ...)` runs on every entry and called `VecSeries.reset`, which disengaged the notch, cleared `snaps` / `ghosts` / `lastSources` and put the notches back on the curve: the applied step (stored in `Editor.vecPlaceSteps`, saved per notch in `snaps`) was gone. This is also why 2026-12-01 (5) appeared not to work.
+- Fix: `VecSeries.sync(ed, layer, a, b, over, n, curve)` keeps the inputs the notches were laid out for (`sig`) and calls `reset` only when they change (or the notch count differs); `close` clears `sig`, so a re-opened bar starts fresh. The bar's effect calls `sync`.
+- Rule for future work: an effect in a composable that can leave and re-enter the screen must not reset session state that lives outside it; compare against the state's own record of what it was built for.
+- Files: `VectorSeries.kt`, `WhatsNew.kt` (note 136), `CHANGELOG.md`, `PROJECT_MEMORY.md`. Protected infrastructure untouched. Vector line rules: no geometry change.
+- Validation: source review of every caller of `reset` (only the bar's effect), brace balance, diff. NOT compiled, NOT run on a device.
+- Tablet checks: engage a notch, Selection tool, Transform / Warp, Apply: the preview keeps its transformation and the notch stays engaged and amber; flip to another notch and back; Reset button; change Frames / spacing (previews restart, as intended); close and re-open the bar (fresh); Apply on the bar creates frames with the transformations.
+
 ## 2026-12-01 (5) — Transformed previews are locked, highlighted and resettable; the others follow them by neighbour blend
 - AI model: Claude
 - Category: Bug fix + feature (no `.inb` change; session state only)

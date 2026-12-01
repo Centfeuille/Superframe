@@ -121,6 +121,7 @@ class VecSeries {
     var active by mutableIntStateOf(-1)                // the notch whose preview is engaged, -1 = none
     var rev by mutableIntStateOf(0)                    // bumped when a preview's transformation is reset (the previews that follow it, and the bar, redraw)
     private var layerId = -1
+    private var sig: List<Any?>? = null               // the inputs the notches were last laid out for (see [sync])
     private val lastSources = HashMap<Int, List<Pair<InbetweenPlace, Float>>>() // per notch: what the other previews' transformations did to it the last time it was NOT transformed itself (a transformed preview keeps this)
     private val ghosts = HashMap<Int, Ghost>()         // per notch: its interpolated drawing, kept while its inputs stay the same (onion skin of the unselected previews)
     private val snaps = HashMap<Int, SeriesSnap>()     // per notch: the preview's own session values (Fixed, Smooth, transforms, warps, positions of single lines)
@@ -137,6 +138,18 @@ class VecSeries {
 
     /** New count / curve / edges: the notches go back to the curve's spacing and every preview is dropped. */
     fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); lastSources.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
+
+    /**
+     * Starts the series again ([reset]) only when its inputs changed: layer, edge frames, mode, count or spacing. It is called from an effect of the bar, and the bar leaves and
+     * re-enters the screen (it is hidden while a Transform / Warp session runs on a preview), which makes the effect run again with the SAME inputs; resetting then dropped every
+     * preview, including the transformation that had just been applied.
+     */
+    fun sync(ed: Editor, layer: Int, a: Cel?, b: Cel?, over: Boolean, n: Int, curve: Int) {
+        val key = listOf(layer, a, b, over, n, curve)
+        if (key == sig && pos.size == n) return
+        sig = key
+        reset(ed, n)
+    }
 
     /** Moves notch [i] along the line, keeping the order; an engaged notch moves its preview along. */
     fun setPos(ed: Editor, i: Int, v: Float) {
@@ -191,7 +204,7 @@ class VecSeries {
         if (leaveMode && ed.vecMode == 3) { if (ed.tool != 0) ed.tool = 0; ed.vecMode = 0 }
     }
 
-    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); lastSources.clear(); open = false; expanded = false }
+    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); lastSources.clear(); sig = null; open = false; expanded = false }
 
     /**
      * Ends the interpolation altogether (the one timeline button, the bar's close and Apply): previews dropped, the bar closed and the interpolation mode (the
@@ -504,7 +517,7 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
     val ctx = LocalContext.current
     val edges = vecSeriesEdges(layer, ed, cut.time)
     val n = if (s.overExisting) (edges?.empties?.size ?: 0) else s.count
-    LaunchedEffect(layer.id, edges?.a, edges?.b, s.overExisting, n, s.curve) { s.reset(ed, n) } // a new count, curve or pair of edges starts the series again
+    LaunchedEffect(layer.id, edges?.a, edges?.b, s.overExisting, n, s.curve) { s.sync(ed, layer.id, edges?.a, edges?.b, s.overExisting, n, s.curve) } // a new count, curve or pair of edges starts the series again; the bar re-entering the screen (after a Transform session) does not
     LaunchedEffect(s.active) {
         if (s.active >= 0) snapshotFlow { ed.vecDragT }.collect { s.followDrag(ed, it) } // dragging the preview (Interpolation drag) moves its notch
     }
