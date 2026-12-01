@@ -128,7 +128,7 @@ class VecSeries {
     fun label(): String = "Frame ${active + 1} of ${pos.size} · ${((pos.getOrNull(active) ?: 0f) * 100).roundToInt()}%"
 
     /** New count / curve / edges: the notches go back to the curve's spacing and every preview is dropped. */
-    fun reset(ed: Editor, n: Int) { disengage(ed); snaps.clear(); pos = spaced(n) }
+    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
 
     /** Moves notch [i] along the line, keeping the order; an engaged notch moves its preview along. */
     fun setPos(ed: Editor, i: Int, v: Float) {

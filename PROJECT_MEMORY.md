@@ -986,3 +986,8 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 ## 2026-11-30 (8) — Onion skin in the GPU plane, colors and opacity (see CHANGELOG)
 - There are TWO onion passes that must stay in step: `buildGlScene` (`GlLayers.kt`, GPU plane while editing) and the onion loop in `drawCanvasContent` (`CanvasDraw.kt`, Compose fallback: playback, reference layers, interpolation preview, GL failure). Both read `Editor.onionPrevious` / `onionFollowing` / `onionAllLayers` / `onionPrevColor` / `onionNextColor` / `onionOpacity`; any new onion option must be added to both. The GL pass had silently been limited to +-1 cel of every layer before this change.
 - `GlItem.tint` = 0 (none) or the ARGB colour of the onion drawing. Onion colors / opacity are session state in `Editor` (not persisted). Not compiled or run.
+
+## 2026-12-01 (1) — Line hierarchy, End variation range, series reset (see CHANGELOG)
+- Line stacking order = order of the lines in the cel (last on top). `VectorOrder.apply` reorders through `replaceVectorCel` and remaps `ed.vecSel`. Interpolated in-betweens are stacked like the later keyframe (`VectorInterpolation.interpolate`).
+- `VecSeries.reset` must not leave the interpolation mode (`vecMode == 3`): the effect in `VectorUi.kt` closes the series bar when the mode is left. Use `disengage(ed, leaveMode = false)` for anything that only drops previews.
+- End variation is stored as a fraction of line length (0..0.5); "on" threshold is `> 0.00005f`. Not compiled or run.

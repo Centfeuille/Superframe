@@ -520,7 +520,7 @@ fun VectorInkBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val idx = layer.indexAt(cut.time)
     val picked = ed.selCels.filter { c -> layer.cels.any { it === c } }
     val targets = picked.ifEmpty { listOfNotNull(layer.cels.getOrNull(idx)) }
-    val cur = targets.firstOrNull()?.vectorStrokes()?.firstOrNull { it.fill == 0 && (it.hasInk() || it.wobble > 0.01f || it.endVar > 0.001f) }
+    val cur = targets.firstOrNull()?.vectorStrokes()?.firstOrNull { it.fill == 0 && (it.hasInk() || it.wobble > 0.01f || it.endVar > 0.00005f) }
     val first = targets.firstOrNull()?.vectorStrokes()?.firstOrNull { it.fill == 0 }
     var curve by remember(targets.firstOrNull()) { mutableStateOf(cur?.inkCurve ?: 0.5f) }
     var light by remember(targets.firstOrNull()) { mutableStateOf(cur?.inkLight ?: 0f) }
@@ -577,7 +577,8 @@ fun VectorInkBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
         row("Taper in", tIn, 0f..0.5f, "${(tIn * 100).roundToInt()}%") { tIn = it }
         row("Taper out", tOut, 0f..0.5f, "${(tOut * 100).roundToInt()}%") { tOut = it }
         // End point variation: each end of an open line gets a random length change (shorter or longer) of up to this share of the line, different on every keyframe
-        row("End variation", endVar, 0f..0.5f, if (endVar < 0.005f) "Off" else "${(endVar * 100).roundToInt()}%") { endVar = it }
+        // the slider is quadratic (fine steps at the low end): 0.01 % .. 50 % of the line's length, in steps of 0.01 %
+        row("End variation", kotlin.math.sqrt((endVar / 0.5f).coerceIn(0f, 1f)), 0f..1f, if (endVar < 0.00005f) "Off" else if (endVar < 0.01f) "%.2f%%".format(endVar * 100f) else "%.1f%%".format(endVar * 100f)) { endVar = ((0.5f * it * it) * 10000f).roundToInt() / 10000f }
         // Wobble (the former Wobble bar): the sliders are quadratic (fine steps at the low end): amount 0..12 px, scale 2..200 px
         row("Wobble", kotlin.math.sqrt((wob / 12f).coerceIn(0f, 1f)), 0f..1f, if (wob < 0.05f) "Off" else if (wob < 1f) "%.2f px".format(wob) else "%.1f px".format(wob)) { wob = ((12f * it * it) * 20f).roundToInt() / 20f }
         row("Wobble scale", kotlin.math.sqrt(((wobScale - 2f) / 198f).coerceIn(0f, 1f)), 0f..1f, "${wobScale.roundToInt()} px") { wobScale = (2f + 198f * it * it).roundToInt().toFloat() }
@@ -595,7 +596,7 @@ fun VectorInkBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { run(params(), false) }, enabled = targets.isNotEmpty(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Apply", fontSize = 12.sp) }
             TextButton(onClick = { run(params(), true) }, enabled = layer.cels.isNotEmpty(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("All frames", fontSize = 12.sp) }
-            TextButton(onClick = { seed = java.util.Random().nextInt(); keepSeeds = false }, enabled = wob > 0.01f || endVar > 0.001f, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("New look", fontSize = 12.sp) } // new random wobble / end variation
+            TextButton(onClick = { seed = java.util.Random().nextInt(); keepSeeds = false }, enabled = wob > 0.01f || endVar > 0.00005f, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("New look", fontSize = 12.sp) } // new random wobble / end variation
             TextButton(onClick = { run(InkParams(angle = angle), false) }, enabled = cur != null, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Off", fontSize = 12.sp) }
             TextButton(onClick = { ed.vecInkOpen = false }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Close", fontSize = 12.sp) }
         }
@@ -605,7 +606,7 @@ fun VectorInkBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
 /** An on / off switch whose state is unmistakable: filled when on, outlined grey when off. */
 /** An icon button for the vector widget bar: [on] highlights it, a disabled one is dimmed and does nothing, [tint] colours the icon. */
 @Composable
-private fun VIconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean = false, enabled: Boolean = true, tint: Color? = null, tip: String, onClick: () -> Unit) {
+internal fun VIconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean = false, enabled: Boolean = true, tint: Color? = null, tip: String, onClick: () -> Unit) {
     Tip(tip) {
         Box(
             Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))

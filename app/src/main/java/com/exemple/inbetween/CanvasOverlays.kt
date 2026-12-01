@@ -6,6 +6,7 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -272,7 +273,11 @@ internal fun BoxScope.CanvasOverlays(f: CanvasFrame) {
             if (!cut.playing) VectorInterpolationHost(cut, ed)
             if (!cut.playing) VectorFillBar(cut, ed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).zIndex(5f))
             if (!cut.playing) VectorInkBar(cut, ed, Modifier.align(if (AppSettings.leftHanded) Alignment.BottomEnd else Alignment.BottomStart).padding(start = if (AppSettings.leftHanded) 0.dp else 14.dp, end = if (AppSettings.leftHanded) 14.dp else 0.dp, bottom = 14.dp).zIndex(6f))
-            if (!cut.playing) VectorShapeBar(cut, ed, Modifier.align(Alignment.TopEnd).padding(top = (14f + ed.miniTlH).dp, end = 14.dp).zIndex(6f)) // shape flip: top right (VectorShapes.kt)
+            // top right: the shape flip bar (VectorShapes.kt) with the line hierarchy bar (VectorOrder.kt) under it
+            if (!cut.playing) Column(Modifier.align(Alignment.TopEnd).padding(top = (14f + ed.miniTlH).dp, end = 14.dp).zIndex(6f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VectorShapeBar(cut, ed)
+                VectorOrderBar(cut, ed)
+            }
             ClipboardBar(ed, cut, Modifier.align(if (AppSettings.leftHanded) Alignment.BottomStart else Alignment.BottomEnd).padding(start = if (AppSettings.leftHanded) 14.dp else 0.dp, end = if (AppSettings.leftHanded) 0.dp else 14.dp, bottom = 14.dp).zIndex(5f))
             // Selection widget bar: follows the selection (and its transform) instead of staying at the top of the screen
             if ((ed.sel != null || ed.xform != null) && !(ed.outOfPeg && ed.outOfPegSide != 0) && !cut.playing) {

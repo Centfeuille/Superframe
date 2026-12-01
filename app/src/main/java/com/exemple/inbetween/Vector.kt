@@ -153,7 +153,7 @@ data class VectorStroke(
     /** The Ink this line was last encoded to ([toInk]): an unchanged line keeps the same Ink, so its parsed form ([Ink.vecStroke]) survives edits of the other lines. */
     @Volatile @JvmField var inkCache: Ink? = null
     fun hasInk() = inkCurve > 0.001f || inkLight > 0.001f || taperIn > 0.001f || taperOut > 0.001f || inkIrr > 0.001f
-    fun hasStyle() = hasInk() || aaSoft > 0.001f || joinSharp > 0.001f || endVar > 0.001f || fill != 0 || hardness < 0.999f || texId != 0 || texImg != 0 || tipShape != 0 || roundness < 0.999f || tipAngle != 0f || tipFollow
+    fun hasStyle() = hasInk() || aaSoft > 0.001f || joinSharp > 0.001f || endVar > 0.00005f || fill != 0 || hardness < 0.999f || texId != 0 || texImg != 0 || tipShape != 0 || roundness < 0.999f || tipAngle != 0f || tipFollow
     fun tipActive() = tipShape == 1 || tipShape == 2 || roundness < 0.99f
     /** Takes the brush's look (anti-aliasing, hardness, texture, tip shape / roundness / angle). */
     fun withBrush(b: Brush) = copy(aa = b.aa, hardness = b.hardness.coerceIn(0f, 1f), texId = b.textureId, texAmt = b.textureAmt, texScale = b.texScale, texInvert = b.texInvert, texImg = b.texImg,
@@ -706,7 +706,7 @@ object VectorTessellator {
         if (closed && m >= 3 && hypot(xs[0] - xs[m - 1], ys[0] - ys[m - 1]) < 1e-3f) m-- // last point repeats the first
         if (m < 2) return null
         if (m < 3) closed = false
-        smoothThrough(xs, ys, rs, m, closed, s.joinSharp).let { d0 -> val dw = if (s.wobble > 0.01f) wobbleDense(d0, closed, s.wobble, s.wobbleScale, s.wobbleSeed) else d0; val d = if (!closed && s.fill == 0 && s.endVar > 0.001f) endVaryDense(dw, s) else dw; xs = d.xs; ys = d.ys; rs = d.rs; m = d.m }
+        smoothThrough(xs, ys, rs, m, closed, s.joinSharp).let { d0 -> val dw = if (s.wobble > 0.01f) wobbleDense(d0, closed, s.wobble, s.wobbleScale, s.wobbleSeed) else d0; val d = if (!closed && s.fill == 0 && s.endVar > 0.00005f) endVaryDense(dw, s) else dw; xs = d.xs; ys = d.ys; rs = d.rs; m = d.m }
         val segs = if (closed) m else m - 1
         val dx = FloatArray(segs); val dy = FloatArray(segs); val len = FloatArray(segs)
         for (k in 0 until segs) {
@@ -1731,11 +1731,18 @@ object VectorInterpolation {
         for ((i, j) in pairs) { usedA[i] = true; usedB[j] = true; paired[i] = blend(a[i], b[j], place?.tOf(a[i].id, t) ?: t) }
         val shifts = fixedShifts(pairs.map { a[it.first] }, pairs.map { paired.getValue(it.first) }, place)
         val fixedOf = HashMap<Int, Pair<Float, Float>>(); for ((k, pr) in pairs.withIndex()) fixedOf[pr.first] = shifts[k]
+        // Stacking order: the in-between is stacked like the LATER frame [b] (so a line order set there carries into the in-betweens made from it; frames that already exist are
+        // never touched). Lines of [a] without a partner sit just above the line of [a] that comes before them and has a partner.
+        val partnerOfA = HashMap<Int, Int>(); for ((i, j) in pairs) partnerOfA[i] = j
+        val keys = ArrayList<Float>()
+        var lastJ = -1f
         for (i in a.indices) {
-            if (usedA[i]) out.add(finish(paired.getValue(i), fixedOf.getValue(i).first, fixedOf.getValue(i).second, guides, place)) else out.add(finish(faded(a[i], (1f - (place?.tOf(a[i].id, t) ?: t)).coerceIn(0f, 1f)), 0f, 0f, guides, place))
+            if (usedA[i]) { lastJ = partnerOfA.getValue(i).toFloat(); keys.add(lastJ); out.add(finish(paired.getValue(i), fixedOf.getValue(i).first, fixedOf.getValue(i).second, guides, place)) }
+            else { keys.add(lastJ + 0.5f); out.add(finish(faded(a[i], (1f - (place?.tOf(a[i].id, t) ?: t)).coerceIn(0f, 1f)), 0f, 0f, guides, place)) }
         }
-        for (j in b.indices) if (!usedB[j]) out.add(finish(faded(b[j], (place?.tOf(b[j].id, t) ?: t).coerceIn(0f, 1f)), 0f, 0f, guides, place))
-        return out.filter { it.points.isNotEmpty() && (it.fill != 0 || it.baseWidth > 0.02f || it.points.any { p -> p.elevationOffset > 0f }) && it.opacity > 0.004f }
+        for (j in b.indices) if (!usedB[j]) { keys.add(j.toFloat()); out.add(finish(faded(b[j], (place?.tOf(b[j].id, t) ?: t).coerceIn(0f, 1f)), 0f, 0f, guides, place)) }
+        val stacked = out.indices.sortedBy { keys[it] }.map { out[it] } // stable: equal keys keep the order of [a]
+        return stacked.filter { it.points.isNotEmpty() && (it.fill != 0 || it.baseWidth > 0.02f || it.points.any { p -> p.elevationOffset > 0f }) && it.opacity > 0.004f }
     }
 }
 
@@ -3325,7 +3332,7 @@ data class InkParams(
     fun applyTo(s: VectorStroke, salt: Int = 0): VectorStroke {
         if (s.fill != 0) return s
         var w = s.copy(inkCurve = curve, inkLight = light, inkAngle = angle, taperIn = tIn, taperOut = tOut, inkIrr = irr, inkIrrScale = irrScale,
-            wobble = if (wobble > 0.01f) wobble else 0f, wobbleScale = wobbleScale, endVar = if (endVar > 0.001f) endVar.coerceAtMost(0.5f) else 0f)
+            wobble = if (wobble > 0.01f) wobble else 0f, wobbleScale = wobbleScale, endVar = if (endVar > 0.00005f) endVar.coerceAtMost(0.5f) else 0f)
         val base = seed * 31 + salt
         if (w.wobble > 0f) w = w.copy(wobbleSeed = if (keepSeeds && s.wobbleSeed != 0) s.wobbleSeed else (base or 1))
         if (w.endVar > 0f) w = w.copy(endSeed = if (keepSeeds && s.endSeed != 0) s.endSeed else ((base + 17) or 1))

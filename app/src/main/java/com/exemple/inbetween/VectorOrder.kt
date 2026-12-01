@@ -1,0 +1,188 @@
+package com.example.inbetween
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+
+/**
+ * Line hierarchy (Selection tool, vector layers): which selected line is drawn above or under the others in the current keyframe. The order of a keyframe is simply the
+ * order of its lines (the last line is drawn on top), so nothing new is stored in the file. Changing it is one undo step and touches only the keyframe (drawing) being edited:
+ * frames that already exist keep their own order. Interpolated in-betweens made afterwards are stacked like the later keyframe of the pair ([VectorInterpolation.interpolate]).
+ */
+object VectorOrder {
+    /** [sel] = indices (into [strokes], the lines of the keyframe at [idx]) of the selected lines. */
+    class Ctx(val layer: Layer, val idx: Int, val sc: VecScope, val c: Int, val strokes: List<VectorStroke>, val sel: Set<Int>)
+
+    fun context(cut: Cut, ed: Editor): Ctx? {
+        val layer = cut.drawLayer?.takeIf { it.vector && it.visible && !it.locked } ?: return null
+        val sc = vecScope(cut, ed.refAll) ?: return null
+        if (!sc.sameCels(ed.vecSelCels) || ed.vecSel.isEmpty()) return null
+        val c = sc.layers.indexOf(layer)
+        if (c < 0) return null
+        val strokes = sc.perCel[c]
+        val sel = sc.localKeys(ed.vecSel, c).map { vecKeyStroke(it) }.filter { it in strokes.indices }.toSet()
+        if (sel.isEmpty()) return null
+        val idx = layer.indexAt(cut.time)
+        if (layer.cels.getOrNull(idx) == null) return null
+        return Ctx(layer, idx, sc, c, strokes, sel)
+    }
+
+    /** "(first end point number - last end point number)"; a line end without a number shows a dot, a fill is just "Fill". */
+    fun nameOf(s: VectorStroke): String {
+        if (s.fill != 0) return "Fill"
+        fun a(p: VectorPoint?) = if (p != null && p.anchor > 0) p.anchor.toString() else "·"
+        return "(${a(s.points.firstOrNull())} - ${a(s.points.lastOrNull())})"
+    }
+
+    // Permutations are lists of old line indices from the back (drawn first) to the front (drawn last).
+    fun identity(n: Int): List<Int> = (0 until n).toList()
+    fun toFront(n: Int, sel: Set<Int>): List<Int> = identity(n).filter { it !in sel } + identity(n).filter { it in sel }
+    fun toBack(n: Int, sel: Set<Int>): List<Int> = identity(n).filter { it in sel } + identity(n).filter { it !in sel }
+    fun stepUp(n: Int, sel: Set<Int>): List<Int> {
+        val a = identity(n).toMutableList()
+        for (i in n - 2 downTo 0) if (a[i] in sel && a[i + 1] !in sel) { val t = a[i]; a[i] = a[i + 1]; a[i + 1] = t }
+        return a
+    }
+    fun stepDown(n: Int, sel: Set<Int>): List<Int> {
+        val a = identity(n).toMutableList()
+        for (i in 1 until n) if (a[i] in sel && a[i - 1] !in sel) { val t = a[i]; a[i] = a[i - 1]; a[i - 1] = t }
+        return a
+    }
+
+    /** Commits [perm] (old indices, back to front) to the keyframe: one undo step; the selection follows the lines. */
+    fun apply(cut: Cut, ed: Editor, ctx: Ctx, perm: List<Int>) {
+        val n = ctx.strokes.size
+        if (perm.size != n || perm == identity(n)) return
+        val inv = IntArray(n); perm.forEachIndexed { ni, oi -> inv[oi] = ni }
+        val off = ctx.sc.offsets[ctx.c]; val end = ctx.sc.offsets[ctx.c + 1]
+        val newSel = ed.vecSel.map { k -> val si = vecKeyStroke(k); if (si >= off && si < end) vecKey(inv[si - off] + off, vecKeyPoint(k)) else k }.toSet()
+        ed.vecShapeCel = null
+        replaceVectorCel(cut, ctx.layer, ctx.idx, perm.map { ctx.strokes[it] })
+        ed.vecSel = newSel
+        ed.vecSelCels = vecScope(cut, ed.refAll)?.cels ?: emptyList()
+    }
+}
+
+/**
+ * The hierarchy bar, top right of the canvas under the shape flip bar: four buttons (most foreground, one step up, one step down, most background) and the name of the
+ * selected line. Holding the name drops the list of all lines of the keyframe (front at the top); drag the selected line in it, or tap a line to put the selected one there.
+ */
+@Composable
+fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
+    var listOpen by remember { mutableStateOf(false) }
+    if (ed.tool != 2 || ed.vecMode == 3 || ed.vecXf != null) return
+    val ctx = VectorOrder.context(cut, ed)
+    LaunchedEffect(ctx == null) { if (ctx == null) listOpen = false }
+    if (ctx == null) return
+    val n = ctx.strokes.size
+    if (n < 2) return
+    val sel = ctx.sel
+    val single = sel.size == 1
+    val density = LocalDensity.current
+    val rowH = 34.dp
+    val rowPx = with(density) { rowH.toPx() }
+    // front -> back (the list shows the most foreground line first)
+    val base = (n - 1 downTo 0).toList()
+    var dragOrder by remember { mutableStateOf<List<Int>?>(null) }
+    val shown = dragOrder ?: base
+    fun place(selected: Int, pos: Int) { // pos = row of the list (0 = front)
+        val rest = base.filter { it != selected }.toMutableList()
+        rest.add(pos.coerceIn(0, rest.size), selected)
+        VectorOrder.apply(cut, ed, ctx, rest.reversed())
+    }
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp), horizontalAlignment = Alignment.End) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.widthIn(min = 96.dp, max = 150.dp).padding(horizontal = 8.dp).pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { listOpen = true }, onTap = { listOpen = false })
+                }
+            ) {
+                Text("Order · hold for list", fontSize = 10.sp, color = Color(0xFFB8B8C4), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (single) VectorOrder.nameOf(ctx.strokes[sel.first()]) else "${sel.size} lines", fontSize = 13.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            VIconBtn(Icons.Filled.VerticalAlignTop, enabled = VectorOrder.toFront(n, sel) != VectorOrder.identity(n), tip = "Bring the selected line to the very front (above all other lines of this keyframe)") { VectorOrder.apply(cut, ed, ctx, VectorOrder.toFront(n, sel)) }
+            VIconBtn(Icons.Filled.KeyboardArrowUp, enabled = VectorOrder.stepUp(n, sel) != VectorOrder.identity(n), tip = "One step above: in front of the line that is now just above it") { VectorOrder.apply(cut, ed, ctx, VectorOrder.stepUp(n, sel)) }
+            VIconBtn(Icons.Filled.KeyboardArrowDown, enabled = VectorOrder.stepDown(n, sel) != VectorOrder.identity(n), tip = "One step under: behind the line that is now just under it") { VectorOrder.apply(cut, ed, ctx, VectorOrder.stepDown(n, sel)) }
+            VIconBtn(Icons.Filled.VerticalAlignBottom, enabled = VectorOrder.toBack(n, sel) != VectorOrder.identity(n), tip = "Send the selected line to the very back (under all other lines of this keyframe)") { VectorOrder.apply(cut, ed, ctx, VectorOrder.toBack(n, sel)) }
+        }
+        if (listOpen) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
+            Column(Modifier.widthIn(min = 200.dp).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                for ((pos, si) in shown.withIndex()) key(si) {
+                    val isSel = si in sel
+                    val dragThis by rememberUpdatedState(single && isSel)
+                    val startPos by rememberUpdatedState(base.indexOf(si))
+                    var dy by remember { mutableStateOf(0f) }
+                    Row(
+                        Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(8.dp))
+                            .background(if (isSel) Color(0x553F8CFF) else Color.Transparent)
+                            .then(if (single && !isSel) Modifier.clickable { place(sel.first(), pos) } else Modifier)
+                            .pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragStart = { dy = 0f },
+                                    onDrag = { change, amount ->
+                                        if (dragThis) {
+                                            change.consume(); dy += amount.y
+                                            val target = (startPos + (dy / rowPx).roundToInt()).coerceIn(0, base.size - 1)
+                                            val rest = base.filter { it != si }.toMutableList(); rest.add(target, si)
+                                            dragOrder = rest
+                                        }
+                                    },
+                                    onDragEnd = { val d = dragOrder; dragOrder = null; if (dragThis && d != null) VectorOrder.apply(cut, ed, ctx, d.reversed()) },
+                                    onDragCancel = { dragOrder = null }
+                                )
+                            }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(VectorOrder.nameOf(ctx.strokes[si]), fontSize = 13.sp, color = if (isSel) Color.White else Color(0xFFD0D0D8), modifier = Modifier.weight(1f))
+                        if (pos == 0) Text("front", fontSize = 10.sp, color = Color(0xFF9A9AA8)) else if (pos == n - 1) Text("back", fontSize = 10.sp, color = Color(0xFF9A9AA8))
+                    }
+                }
+                Text(
+                    if (single) "Drag the highlighted line, or tap a line to put it there" else "Select one line to place it in the list",
+                    fontSize = 10.sp, color = Color(0xFF9A9AA8), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}

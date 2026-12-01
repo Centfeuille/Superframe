@@ -38,6 +38,17 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            131, "2026-12-01", "Line hierarchy bar, finer end variation, interpolation fix",
+            listOf(
+                "New hierarchy bar at the top right of the canvas, under the shape flip bar, when lines are selected with the Selection tool: bring the line to the very front or the very back, or move it one step above or under the others. It shows the line as (first end point number - last end point number).",
+                "Hold the name to drop down the list of all lines of the keyframe (front at the top). Drag the selected line in the list, or tap a line to put the selected one in its place.",
+                "The order is kept per keyframe: frames that already exist are not changed, and in-betweens made afterwards are stacked like the later keyframe.",
+                "End variation in Line filtering can now go much lower (down to 0.01 % of the line length, with finer steps near zero).",
+                "Changing the number of frames in the interpolation bar after working on a preview no longer closes the interpolation bar and the in-between bar.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             130, "2026-11-30", "Onion skin: more drawings, layer toggle, colors and opacity",
             listOf(
                 "The onion skin now shows as many previous and following drawings as you choose (up to 8) while editing; before, only one on each side was drawn.",
