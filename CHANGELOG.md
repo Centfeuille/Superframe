@@ -1,3 +1,14 @@
+## 2026-12-01 (2) — Hierarchy list width and hold-drag, previews on the timeline, scrub slider, unselected previews in the onion skin
+- AI model: Claude
+- Category: Feature (no `.inb` change)
+- Hierarchy list (`VectorOrder.kt`): the list had no width limit and stretched across the canvas; it is now exactly as wide as the bar's button row (`onSizeChanged`). The long press on the name no longer ends at "open": the same gesture (`awaitLongPressOrCancellation`, then pointer tracking) keeps following the finger; inside the list the selected line is shown at the place under the finger (`dragOrder`), lifting the finger inside the list commits it (one undo step), lifting outside the list cancels. Single selection only. Dragging the highlighted row and tapping a row still work.
+- Timeline: `TimelineDrawingTrack` (`Panels.kt`) draws `VecSeries.slots` as semi-transparent numbered frames on the active layer while the interpolation bar is open (the engaged one stronger): over empty frames they sit on those frames, in New frames mode from `startOf(later edge) - fromA` (the time taken from the earlier edge's hold, as in `createFrames`) for `count x length` frames. Overlays only, no input handling, so the real frames underneath stay usable; they show in every timeline (main and mini). They do not take the ripple-retime of the later edge into account.
+- Scrub slider: in the expanded bar (`VectorSeries.kt`), A to B, bound to `ed.vecDragT`; `VecSeries.scrub` engages a notch when within 2 % of it, otherwise leaves the engaged notch (edits kept) and sets the Interpolation drag position.
+- Onion skin: `VecSeries.ghostCels` interpolates every notch that is not engaged (cached per notch until edges / position / saved edits / chosen lines / config change) and the interpolation-preview branch of the Compose canvas (`CanvasDraw.kt`, the only path used while `vecMode == 3`, see `gpuPlan`) draws them with the onion tints (earlier than `vecDragT`: previous, later: next) and the onion opacity, only when the onion skin is on.
+- Files: `VectorOrder.kt`, `VectorSeries.kt`, `Panels.kt`, `CanvasDraw.kt`, `WhatsNew.kt` (note 132), `CHANGELOG.md`, `PROJECT_MEMORY.md`. Protected infrastructure untouched.
+- Validation: source review, brace / parenthesis balance, diff only. NOT compiled, NOT run on a device.
+- Tablet checks: hold the name and drag into the list and release between lines, release above / below the list (cancel), list width; ghost frames on the timeline in both modes and with the mini timeline, engaged highlight; scrub slider across notches and between them, then Apply; onion on with 3 notches, one engaged: the others appear tinted; performance of the previews while dragging a notch.
+
 ## 2026-12-01 (1) — Line hierarchy bar, finer End variation, interpolation bar no longer cancels out
 - AI model: Claude
 - Category: Feature + bug fix (no `.inb` change)

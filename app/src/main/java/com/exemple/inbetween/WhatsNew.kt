@@ -38,6 +38,16 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            132, "2026-12-01", "Interpolation previews on the timeline, scrub slider, previews in the onion skin",
+            listOf(
+                "The interpolation previews now show on the timeline as semi-transparent numbered frames where they would go (the engaged one stronger).",
+                "The expanded interpolation bar has a slider (A to B) to scrub between the two edge frames: it jumps onto a preview when it comes near its notch, and shows the in-between anywhere else.",
+                "Previews that are not engaged are shown in the onion skin (earlier than the shown one in the previous color, later in the next color), when the onion skin is on.",
+                "The hierarchy list is now as wide as the bar. Keep holding the name after the list opens and drop it between the lines to reorder at once.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             131, "2026-12-01", "Line hierarchy bar, finer end variation, interpolation fix",
             listOf(
                 "New hierarchy bar at the top right of the canvas, under the shape flip bar, when lines are selected with the Selection tool: bring the line to the very front or the very back, or move it one step above or under the others. It shows the line as (first end point number - last end point number).",

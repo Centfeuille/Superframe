@@ -991,3 +991,6 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 - Line stacking order = order of the lines in the cel (last on top). `VectorOrder.apply` reorders through `replaceVectorCel` and remaps `ed.vecSel`. Interpolated in-betweens are stacked like the later keyframe (`VectorInterpolation.interpolate`).
 - `VecSeries.reset` must not leave the interpolation mode (`vecMode == 3`): the effect in `VectorUi.kt` closes the series bar when the mode is left. Use `disengage(ed, leaveMode = false)` for anything that only drops previews.
 - End variation is stored as a fraction of line length (0..0.5); "on" threshold is `> 0.00005f`. Not compiled or run.
+
+## 2026-12-01 (2) — Series previews on the timeline / scrub / onion (see CHANGELOG)
+- While `vecMode == 3` on a vector layer the GL plane is off (`gpuPlan` -1): the Compose canvas draws the references, the preview and the onion ghosts of the unselected series previews (`VecSeries.ghostCels`). Timeline ghost frames come from `VecSeries.slots`. Not compiled or run.

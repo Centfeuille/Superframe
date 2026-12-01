@@ -2668,6 +2668,16 @@ private fun TimelineDrawingTrack(ed: Editor, cut: Cut, layer: Layer, cell: Dp, r
                 }
             }
         }
+        // Interpolation previews: where the frames would go, as semi-transparent frames (the engaged one stronger)
+        if (ed.series.open && cut.layer === layer) for (g in ed.series.slots(ed, layer, cut.time)) {
+            val on = g.i == ed.series.active
+            Box(
+                Modifier.offset(cell * g.start).size(cell * g.dur, rowH).padding(1.dp).clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFFD0BCFF).copy(alpha = if (on) 0.6f else 0.3f))
+                    .border(1.dp, Color(0xFFD0BCFF).copy(alpha = if (on) 0.9f else 0.5f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text("${g.i + 1}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f), maxLines = 1) }
+        }
         drag?.takeIf { it.l === layer && it.mode == 0 }?.let { current ->
             val gapStart = layer.cels.filter { it !== current.c }.take(timelineLanding(layer, current.c, current.dx, cellPx)).sumOf { it.dur }
             Box(Modifier.offset(cell * gapStart).size(cell * current.c.dur, rowH).padding(1.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.28f)))

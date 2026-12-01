@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NavigateBefore
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +116,7 @@ class VecSeries {
     var pos by mutableStateOf<List<Float>>(emptyList()) // where each notch sits between the edge frames (0 = earlier edge, 1 = later edge), ascending
     var active by mutableIntStateOf(-1)                // the notch whose preview is engaged, -1 = none
     private var layerId = -1
+    private val ghosts = HashMap<Int, Ghost>()         // per notch: its interpolated drawing, kept while its inputs stay the same (onion skin of the unselected previews)
     private val snaps = HashMap<Int, SeriesSnap>()     // per notch: the preview's own session values (Fixed, Smooth, transforms, warps, positions of single lines)
 
     fun engagedFor(layer: Int): Boolean = open && active >= 0 && layerId == layer
@@ -128,7 +130,7 @@ class VecSeries {
     fun label(): String = "Frame ${active + 1} of ${pos.size} · ${((pos.getOrNull(active) ?: 0f) * 100).roundToInt()}%"
 
     /** New count / curve / edges: the notches go back to the curve's spacing and every preview is dropped. */
-    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
+    fun reset(ed: Editor, n: Int) { disengage(ed, leaveMode = false); snaps.clear(); ghosts.clear(); pos = spaced(n) } // the interpolation mode stays on: leaving it would close this bar (see the vecMode effect in VectorUi)
 
     /** Moves notch [i] along the line, keeping the order; an engaged notch moves its preview along. */
     fun setPos(ed: Editor, i: Int, v: Float) {
@@ -183,7 +185,7 @@ class VecSeries {
         if (leaveMode && ed.vecMode == 3) { if (ed.tool != 0) ed.tool = 0; ed.vecMode = 0 }
     }
 
-    fun close(ed: Editor) { disengage(ed); snaps.clear(); open = false; expanded = false }
+    fun close(ed: Editor) { disengage(ed); snaps.clear(); ghosts.clear(); open = false; expanded = false }
 
     /**
      * Ends the interpolation altogether (the one timeline button, the bar's close and Apply): previews dropped, the bar closed and the interpolation mode (the
@@ -258,6 +260,58 @@ class VecSeries {
         }
         end(ed)
         return null
+    }
+
+    /** Where a preview frame would sit on the timeline: [start] / [dur] in timeline frames. */
+    class GhostSlot(val i: Int, val start: Int, val dur: Int)
+
+    /** The timeline slots of the previews (drawn as semi-transparent frames): over empty frames they sit on those frames, new frames go in just before the later edge. */
+    fun slots(ed: Editor, layer: Layer, time: Int): List<GhostSlot> {
+        if (!open || pos.isEmpty()) return emptyList()
+        val e = vecSeriesEdges(layer, ed, time) ?: return emptyList()
+        if (overExisting) return pos.indices.take(e.empties.size).map { i -> val idx = e.empties[i]; GhostSlot(i, layer.startOf(idx), layer.cels[idx].dur) }
+        val len = frameLen.coerceAtLeast(1)
+        val fromA = min(max(e.a.dur - 1, 0), pos.size * len)
+        val start0 = layer.startOf(e.ib) - fromA
+        return pos.indices.map { i -> GhostSlot(i, start0 + i * len, len) }
+    }
+
+    private class Ghost(val a: Cel, val b: Cel, val t: Float, val snap: SeriesSnap?, val cfg: InterpolationConfig, val chosen: Any?, val lock: Any?, val cel: Cel)
+
+    /** The drawings of the previews that are NOT engaged, with their position between the edges, for the onion skin (cached until their inputs change). */
+    fun ghostCels(ed: Editor, layer: Layer, time: Int): List<Pair<Cel, Float>> {
+        if (!open || pos.isEmpty()) return emptyList()
+        val e = vecSeriesEdges(layer, ed, time) ?: return emptyList()
+        val n = if (overExisting) e.empties.size else count
+        if (pos.size != n) return emptyList()
+        val chosen = vecSelectedLinesIn(ed, e.b)
+        val base = e.a.vecCfg ?: InterpolationConfig()
+        val cfg = base.copy(mode = if (base.mode == InterpolationMode.NONE) InterpolationMode.SAME_STROKE else base.mode)
+        val out = ArrayList<Pair<Cel, Float>>()
+        for (i in pos.indices) {
+            if (i == active) continue
+            val t = pos[i].coerceIn(0f, 1f); val sn = snaps[i]
+            var g = ghosts[i]
+            if (g == null || g.a !== e.a || g.b !== e.b || g.t != t || g.snap !== sn || g.cfg != cfg || g.chosen != chosen || g.lock != ed.vecLockWeight) {
+                val made = VectorInterpolation.interpolateConfigured(e.a.vectorStrokes(), e.b.vectorStrokes(), cfg, t, chosen, true, sn?.toPlace(ed.vecLockWeight))
+                val cel = Cel(1); made.forEach { cel.strokes.add(it.toInk()) }
+                g = Ghost(e.a, e.b, t, sn, cfg, chosen, ed.vecLockWeight, cel); ghosts[i] = g
+            }
+            out.add(g.cel to t)
+        }
+        return out
+    }
+
+    /**
+     * The scrub slider: [v] (0 = earlier edge, 1 = later edge). Near a notch it engages that notch's preview (with its own edits), anywhere else it shows the
+     * in-between at that point with the Interpolation drag preview (a notch that was engaged is left first, its edits kept).
+     */
+    fun scrub(ed: Editor, v: Float, layer: Int) {
+        val t = v.coerceIn(MIN_T, 1f - MIN_T)
+        val near = pos.indices.minByOrNull { abs(pos[it] - t) }?.takeIf { abs(pos[it] - t) <= 0.02f }
+        if (near != null) { if (near != active || layerId != layer) select(ed, near, layer); return }
+        if (active >= 0) disengage(ed, leaveMode = false)
+        if (abs(ed.vecDragT - t) > 1e-5f) ed.vecDragT = t
     }
 
     companion object { const val MIN_T = 0.01f; const val GAP = 0.005f }
@@ -400,6 +454,12 @@ fun VectorSeriesBar(cut: Cut, ed: Editor, layer: Layer, width: androidx.compose.
                 SeriesChip("In and out", s.curve == 3) { s.curve = 3 }
             }
             if (n > 0 && edges != null) SeriesLine(ed, layer, n)
+            if (edges != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("A", fontSize = 12.sp, color = Color(0xFFE57373))
+                Slider(ed.vecDragT.coerceIn(0f, 1f), { s.scrub(ed, it, layer.id) }, modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 6.dp))
+                Text("B", fontSize = 12.sp, color = Color(0xFF81C784))
+                Text("${(ed.vecDragT * 100).roundToInt()}%", fontSize = 12.sp, color = Color.White, modifier = Modifier.width(40.dp).padding(start = 6.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {

@@ -119,6 +119,23 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
                             if (!ed.drawOutsideFrame) nc.restore()
                             if (transformed) nc.restore()
                         }
+                        // The previews of the interpolation bar that are not engaged join the onion skin (earlier than the shown one: previous tint, later: next tint)
+                        if (ed.onion && !cut.playing && onionA > 0 && ed.series.open) {
+                            val prevF = onionPrevFilter(ed.onionPrevColor); val nextF = onionNextFilter(ed.onionNextColor)
+                            val gTr = cut.transformFor(pl, pl.startOf(pi.coerceAtLeast(0)))
+                            val gTransformed = pl.group >= 0 && cut.layers.any { it.isGroup && it.id == pl.group && it.transformFolder }
+                            for ((gc, gt) in ed.series.ghostCels(ed, pl, cut.time)) {
+                                if (gc.strokes.isEmpty()) continue
+                                val gSet = TileCache.peekReady(gc.strokes) ?: run { OnionWarmup.request(gc.strokes); null } ?: continue
+                                paint.colorFilter = if (gt < ed.vecDragT) prevF else nextF
+                                paint.alpha = onionA
+                                if (gTransformed) { nc.save(); nc.translate(cut.w / 2f + gTr.x, cut.h / 2f + gTr.y); nc.rotate(gTr.rotation); nc.scale(gTr.scale, gTr.scale); nc.translate(-cut.w / 2f, -cut.h / 2f) }
+                                if (!ed.drawOutsideFrame) { nc.save(); nc.clipRect(0f, 0f, cut.w.toFloat(), cut.h.toFloat()) }
+                                gSet.draw(nc, nc.clipBounds, paint)
+                                if (!ed.drawOutsideFrame) nc.restore()
+                                if (gTransformed) nc.restore()
+                            }
+                        }
                     }
                     if (ed.onion && !cut.playing && onionA > 0 && !glSkipOnion) for (l in cut.layers) {
                         if (!l.visible || l.kind == 5) continue

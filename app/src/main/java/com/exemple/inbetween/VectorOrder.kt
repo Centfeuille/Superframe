@@ -3,7 +3,9 @@ package com.example.inbetween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,16 +132,53 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
     val base = (n - 1 downTo 0).toList()
     var dragOrder by remember { mutableStateOf<List<Int>?>(null) }
     val shown = dragOrder ?: base
+    // The held name keeps tracking the finger after the list opened: moving into the list shows the line at that place, lifting the finger drops it there.
+    val scroll = rememberScrollState()
+    var barW by remember { mutableIntStateOf(0) }            // width of the regular bar: the list is exactly as wide
+    var listTop by remember { mutableFloatStateOf(0f) }      // top of the list on the screen (px)
+    var listH by remember { mutableIntStateOf(0) }           // visible height of the list (px), 0 = not laid out yet
+    var nameCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestCtx by rememberUpdatedState(ctx)
+    val latestSingle by rememberUpdatedState(single)
+    val latestBase by rememberUpdatedState(base)
+    val latestSel by rememberUpdatedState(sel.firstOrNull() ?: -1)
+    LaunchedEffect(listOpen) { if (!listOpen) { listH = 0; dragOrder = null } }
     fun place(selected: Int, pos: Int) { // pos = row of the list (0 = front)
         val rest = base.filter { it != selected }.toMutableList()
         rest.add(pos.coerceIn(0, rest.size), selected)
         VectorOrder.apply(cut, ed, ctx, rest.reversed())
     }
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp), horizontalAlignment = Alignment.End) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.onSizeChanged { barW = it.width }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
-                Modifier.widthIn(min = 96.dp, max = 150.dp).padding(horizontal = 8.dp).pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { listOpen = true }, onTap = { listOpen = false })
+                Modifier.widthIn(min = 96.dp, max = 150.dp).padding(horizontal = 8.dp).onGloballyPositioned { nameCoords = it }.pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val lp = awaitLongPressOrCancellation(down.id)
+                        if (lp == null) { listOpen = false; return@awaitEachGesture } // a tap closes the list
+                        listOpen = true
+                        var entered = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val root = nameCoords?.localToRoot(ch.position)
+                            val inside = root != null && listH > 0 && root.y >= listTop && root.y <= listTop + listH
+                            if (latestSingle && latestSel in latestBase) {
+                                if (inside && root != null) {
+                                    entered = true
+                                    val target = ((root.y - listTop + scroll.value) / rowPx).toInt().coerceIn(0, latestBase.size - 1)
+                                    val rest = latestBase.filter { it != latestSel }.toMutableList(); rest.add(target, latestSel)
+                                    dragOrder = rest
+                                } else dragOrder = null
+                            }
+                            if (!ch.pressed) {
+                                val d = dragOrder; dragOrder = null
+                                if (latestSingle && entered && inside && d != null) VectorOrder.apply(cut, ed, latestCtx, d.reversed())
+                                ch.consume(); break
+                            }
+                            ch.consume()
+                        }
+                    }
                 }
             ) {
                 Text("Order · hold for list", fontSize = 10.sp, color = Color(0xFFB8B8C4), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -146,7 +191,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
         }
         if (listOpen) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
-            Column(Modifier.widthIn(min = 200.dp).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.width(with(density) { barW.toDp() }).heightIn(max = 260.dp).onGloballyPositioned { listTop = it.positionInRoot().y; listH = it.size.height }.verticalScroll(scroll)) {
                 for ((pos, si) in shown.withIndex()) key(si) {
                     val isSel = si in sel
                     val dragThis by rememberUpdatedState(single && isSel)
@@ -179,7 +224,7 @@ fun VectorOrderBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                     }
                 }
                 Text(
-                    if (single) "Drag the highlighted line, or tap a line to put it there" else "Select one line to place it in the list",
+                    if (single) "Keep holding the name and drop it between lines, drag the highlighted line, or tap a line" else "Select one line to place it in the list",
                     fontSize = 10.sp, color = Color(0xFF9A9AA8), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
