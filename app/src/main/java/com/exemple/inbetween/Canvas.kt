@@ -192,6 +192,7 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         }
 
         vecPreviewRef[0] = vecPreview
+        ed.vecPreviewNow = vecPreview
         val vecGuideSourceCel = vecPrevLayer?.let { layer -> guideSourceFor(layer)?.first }
 
         // selection tool, Displace: the selection as it will look once the joints are applied
@@ -203,9 +204,9 @@ fun DrawingCanvas(ed: Editor, cut: Cut, modifier: Modifier = Modifier) {
         }
         vecDisplaceRef[0] = vecDisplaceWarped
         // selection tool, shape flip: the selected lines as they will look with the shapes of the other keyframe picked in the shape bar (Apply commits these same lines)
-        val vecShapeShow = remember(ed.vecShapeCel, ed.vecSel, vecShowStrokes, ed.tool, ed.vecMode) {
+        val vecShapeShow = remember(ed.vecShapeCel, ed.vecSel, vecShowStrokes, ed.tool, ed.vecMode, vecPreview, ed.vecPreSel) {
             val sc = ed.vecShapeCel
-            if (sc == null || ed.tool != 2 || ed.vecMode == 3) emptyList<VectorStroke>() else VectorShapeFlip.preview(cut, ed, sc)
+            if (sc == null || ed.tool != 2) emptyList<VectorStroke>() else if (ed.vecMode == 3) VectorShapeFlip.previewOnPreview(cut, ed, sc) else VectorShapeFlip.preview(cut, ed, sc)
         }
         val vecDisplaceShow = remember(vecDisplaceWarped) { vecDisplaceWarped.map { it.stroke } }
 

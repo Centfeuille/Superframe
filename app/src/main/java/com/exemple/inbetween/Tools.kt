@@ -288,7 +288,7 @@ private fun seg(a: Offset, b: Offset, out: MutableList<Offset>) {
 }
 
 fun ellPts(c: Offset, rx: Float, ry: Float, ang: Float): List<Offset> {
-    val n = max(24, (2 * PI * max(rx, ry) / 3f).toInt()); val ca = cos(ang); val sa = sin(ang)
+    val n = (max(24, (2 * PI * max(rx, ry) / 3f).toInt()) + 3) / 4 * 4; val ca = cos(ang); val sa = sin(ang) // a multiple of 4: the four apexes of the curve are sample points
     return List(n + 1) { i ->
         val t = 2f * PI.toFloat() * i / n; val x = rx * cos(t); val y = ry * sin(t)
         Offset(c.x + x * ca - y * sa, c.y + x * sa + y * ca)

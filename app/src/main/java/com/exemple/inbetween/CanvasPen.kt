@@ -348,10 +348,10 @@ internal fun CanvasCtx.penUp(ev: MotionEvent) {
             } else if (ed.lineShape == 4) {
                 val pts = lineShapePoints(d); val a = pts.firstOrNull(); val b = pts.lastOrNull()
                 if (a != null && b != null && (b - a).getDistance() > 6f) { bez = Bez(a, b, if (ed.bezHandles == 1) (a + b) / 2f else a + (b - a) / 3f, b, 1, ed.bezHandles == 1); pendP = avg }
-            } else commitShape(lineShapePoints(d), avg)
+            } else commitShape(lineShapePoints(d), avg, apexes = ed.lineShape == 2)
             preShape = emptyList(); shapePerspective = null; shapeMagnetState = null; shapeMagnetAnchor = null; shapeHoverDirection = null
         }
-        6 -> { pend?.let { e -> commitShape(ellPts(e.c, e.rx, e.ry, e.a), pendP) }; pend = null }
+        6 -> { pend?.let { e -> commitShape(ellPts(e.c, e.rx, e.ry, e.a), pendP, apexes = true) }; pend = null }
         23 -> bez?.let { z -> if (z.stage == 1 && !z.one) { bez = z.copy(stage = 2, c2 = z.b) } else { commitShape(z.points(), pendP); bez = null } }
         9 -> st.snap?.let { cut.pushStruct(it) }
         11 -> {

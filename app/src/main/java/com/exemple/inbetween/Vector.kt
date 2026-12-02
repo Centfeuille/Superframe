@@ -1591,8 +1591,10 @@ object VectorInterpolation {
         return VectorStroke(a.id, pts, lerpArgb(a.color, b.color, t), lerp(a.baseWidth, b.baseWidth, t), a.brushId, closed, lerp(a.opacity, b.opacity, t), a.aa).styleFrom(a)
     }
 
-    private fun faded(s: VectorStroke, keep: Float): VectorStroke =
-        s.copy(baseWidth = s.baseWidth * keep, opacity = s.opacity * keep, points = s.points.map { it.copy(elevationOffset = it.elevationOffset * keep) })
+    /** [s] as it is, without anchor numbers: a line with no partner in the other frame is not linked to anything there, so it must not claim a ghost line either. */
+    private fun bare(s: VectorStroke): VectorStroke =
+        if (s.points.none { it.anchor > 0 || it.auto || it.endpoint || it.endpointAliases.isNotEmpty() }) s
+        else s.copy(points = s.points.map { if (it.anchor > 0 || it.auto || it.endpoint || it.endpointAliases.isNotEmpty()) it.copy(anchor = 0, auto = false, endpoint = false, endpointAliases = emptyList()) else it })
 
     private class Box(val cx: Float, val cy: Float, val l: Float, val t: Float, val r: Float, val b: Float)
     private fun box(s: VectorStroke): Box {
@@ -1619,7 +1621,9 @@ object VectorInterpolation {
             val union = (p.r - p.l) * (p.b - p.t) + (q.r - q.l) * (q.b - q.t) - inter
             val overlap = if (union > 1e-6f) inter / union else if (dist < 1e-3f) 1f else 0f
             val order = abs(i.toFloat() / a.size - j.toFloat() / b.size)
-            val shared = anchorRanks(a[i]).count { it in anchorRanks(b[j]) } // the same anchor color in both strokes: strongly prefer this pair
+            val ra = anchorRanks(a[i]); val rb = anchorRanks(b[j])
+            if (ra.isEmpty() != rb.isEmpty()) continue // an anchored line is never guessed into a non-anchored one (and the other way round): without a claim link they stay apart
+            val shared = ra.count { it in rb } // the same anchor color in both strokes: strongly prefer this pair
             cands.add(Cand(i, j, dist + (1f - overlap) + 0.25f * order - 2f * shared))
         }
         cands.sortBy { it.cost }
@@ -1631,8 +1635,8 @@ object VectorInterpolation {
 
     /**
      * Automatic pairing, no mode to choose: (1) strokes that carry the same anchor colour are partners (the most shared colours first),
-     * (2) strokes with the same id, (3) what is left is matched by position, overlap and drawing order. A stroke that still has no partner
-     * shrinks and fades.
+     * (2) strokes with the same id, (3) what is left is matched by position, overlap and drawing order, but never an anchored line with a non-anchored one.
+     * A stroke that still has no partner stays as it is (it does not fade in or out) and carries no anchors, so it claims no ghost line.
      */
     fun pairAuto(a: List<VectorStroke>, b: List<VectorStroke>): List<Pair<Int, Int>> {
         val out = ArrayList<Pair<Int, Int>>()
@@ -1742,9 +1746,9 @@ object VectorInterpolation {
         var lastJ = -1f
         for (i in a.indices) {
             if (usedA[i]) { lastJ = partnerOfA.getValue(i).toFloat(); keys.add(lastJ); out.add(finish(paired.getValue(i), fixedOf.getValue(i).first, fixedOf.getValue(i).second, guides, place)) }
-            else { keys.add(lastJ + 0.5f); out.add(finish(faded(a[i], (1f - (place?.tOf(a[i].id, t) ?: t)).coerceIn(0f, 1f)), 0f, 0f, guides, place)) }
+            else { keys.add(lastJ + 0.5f); out.add(finish(bare(a[i]), 0f, 0f, guides, place)) }
         }
-        for (j in b.indices) if (!usedB[j]) { keys.add(j.toFloat()); out.add(finish(faded(b[j], (place?.tOf(b[j].id, t) ?: t).coerceIn(0f, 1f)), 0f, 0f, guides, place)) }
+        for (j in b.indices) if (!usedB[j]) { keys.add(j.toFloat()); out.add(finish(bare(b[j]), 0f, 0f, guides, place)) }
         val stacked = out.indices.sortedBy { keys[it] }.map { out[it] } // stable: equal keys keep the order of [a]
         return stacked.filter { it.points.isNotEmpty() && (it.fill != 0 || it.baseWidth > 0.02f || it.points.any { p -> p.elevationOffset > 0f }) && it.opacity > 0.004f }
     }
@@ -2707,6 +2711,7 @@ object VectorMerge {
         var bd = Float.MAX_VALUE; var bs = -1; var bu = 0f
         for (i in 0 until segs) {
             val a = src[i]; val b = src[(i + 1) % n]
+            if (a.hidden && b.hidden) continue // an invisible stretch cannot be merged onto
             val chord = hypot(b.x - a.x, b.y - a.y)
             // a smooth curve bows only so far from its chord: skip segments that cannot be within reach
             val cx = (a.x + b.x) / 2f; val cy = (a.y + b.y) / 2f
@@ -2732,6 +2737,7 @@ object VectorMerge {
             if (segBest < bd) { bd = segBest; bs = i; bu = segU }
         }
         if (bs < 0 || bd > lim) return null
+        if (src[if (bu < 0.5f) bs else (bs + 1) % n].hidden) return null // next to an invisible point the line has no width: nothing to merge onto
         // on (or next to) a control point: use that point; an open line's own ends are not a body touch
         val near0 = bu < 0.03f; val near1 = bu > 0.97f
         if (near0 || near1) {
@@ -2804,6 +2810,7 @@ object VectorMerge {
             if (o.isClosed || o.points.size < 2) continue
             val lim = max(tol, o.baseWidth * 0.5f)
             for (e in listOf(o.points.first(), o.points.last())) {
+                if (e.hidden) continue // an invisible end is not a merge target
                 val dd = hypot(e.x - x, e.y - y)
                 if (dd <= lim && dd < bd) { bd = dd; bx = e.x; by = e.y; found = true }
             }
@@ -2851,11 +2858,13 @@ object VectorMerge {
         for (i in el.indices) {
             if (used[i]) continue
             val p = el[i]; val pp = p.pt
+            if (pp.hidden) continue // invisible points never take part in a new merge
             // 1. a selected partner
             var bj = -1; var bd = Float.MAX_VALUE
             for (j in el.indices) {
                 if (j == i || used[j]) continue
                 val q = el[j]; val qp = q.pt
+                if (qp.hidden) continue
                 if (q.si == p.si && !(p.isEnd && q.isEnd && strokes[p.si].points.size >= 3)) continue
                 val dd = hypot(pp.x - qp.x, pp.y - qp.y)
                 val lim = if (p.whole || q.whole) max(tol, max(width(p.si), width(q.si))) else Float.MAX_VALUE
@@ -2878,7 +2887,7 @@ object VectorMerge {
             for ((oi, o) in strokes.withIndex()) {
                 if (oi == p.si || o.fill != 0 || o.isClosed || o.points.size < 2) continue
                 val lim = max(tol, o.baseWidth * 0.5f)
-                for (at in listOf(0, o.points.size - 1)) { val e = o.points[at]; val dd = hypot(pp.x - e.x, pp.y - e.y); if (dd <= lim && dd < endD) { endD = dd; endSi = oi; endAt = at } }
+                for (at in listOf(0, o.points.size - 1)) { val e = o.points[at]; if (e.hidden) continue; val dd = hypot(pp.x - e.x, pp.y - e.y); if (dd <= lim && dd < endD) { endD = dd; endSi = oi; endAt = at } }
             }
             if (endSi >= 0) {
                 val e = strokes[endSi].points[endAt]
@@ -2959,8 +2968,8 @@ object VectorMerge {
                 val lim = max(tol, o.baseWidth * 0.5f)
                 val o0 = o.points.first(); val o1 = o.points.last()
                 val cands = ArrayList<Pair<Float, Int>>(4)
-                if (lastFree) { cands.add(d(c1, o0) to 1); cands.add(d(c1, o1) to 2) }
-                if (firstFree) { cands.add(d(c0, o1) to 3); cands.add(d(c0, o0) to 4) }
+                if (lastFree) { if (!o0.hidden) cands.add(d(c1, o0) to 1); if (!o1.hidden) cands.add(d(c1, o1) to 2) } // an invisible end is no merge target
+                if (firstFree) { if (!o1.hidden) cands.add(d(c0, o1) to 3); if (!o0.hidden) cands.add(d(c0, o0) to 4) }
                 for ((dd, m) in cands) if (dd <= lim && dd < bd) { bd = dd; bi = i; bm = m }
             }
             if (bi < 0) break
@@ -3023,6 +3032,7 @@ object VectorMerge {
                     for (j in 0 until segsOf(o)) {
                         if (found >= 12) break
                         val q0 = op[j]; val q1 = op[(j + 1) % op.size]
+                        if (q0.hidden && q1.hidden) continue // no merge on an invisible stretch of the other line
                         val rx = p1.x - p0.x; val ry = p1.y - p0.y; val sx = q1.x - q0.x; val sy = q1.y - q0.y
                         val den = rx * sy - ry * sx
                         if (abs(den) < 1e-9f) continue
@@ -3093,7 +3103,8 @@ object VectorBrush {
         if (bi < 0 || bestD > r) return s
         VectorTessellator.curveAt(src, closed, bi, bu, tmp)
         val a = src[bi]; val b = src[(bi + 1) % n]
-        val np = VectorPoint(tmp[0], tmp[1], a.pressure + (b.pressure - a.pressure) * bu, a.elevationOffset + (b.elevationOffset - a.elevationOffset) * bu)
+        if (!tmp[0].isFinite() || !tmp[1].isFinite()) return s
+        val np = VectorPoint(tmp[0], tmp[1], a.pressure + (b.pressure - a.pressure) * bu, a.elevationOffset + (b.elevationOffset - a.elevationOffset) * bu, hidden = a.hidden && b.hidden) // a handle inside an invisible stretch stays invisible
         val out = ArrayList<VectorPoint>(n + 1)
         for (i in 0 until n) { out.add(src[i]); if (i == bi) out.add(np) }
         onInsert?.invoke(bi + 1, np) // the caller can follow which points are new (Reshape on the interpolation preview records exact per-point offsets)
@@ -3106,6 +3117,7 @@ object VectorBrush {
         if (r <= 0.5f || strength <= 0f) return strokes
         var any = false
         val out = strokes.map { s0 ->
+            if (s0.fill != 0) return@map s0 // fills are areas, not lines: pushing, smoothing or distorting their outline made coloured parts of the drawing shrink or vanish
             var near = false
             for (i in 0 until s0.points.size - 1) if (segDist(cx, cy, s0.points[i], s0.points[i + 1]) <= r) { near = true; break }
             if (!near && s0.points.size == 1) near = hypot(s0.points[0].x - cx, s0.points[0].y - cy) <= r
@@ -3143,6 +3155,7 @@ object VectorBrush {
                     }
                 }
             }
+            if (res.any { !it.x.isFinite() || !it.y.isFinite() }) return@map s0 // never write a point that cannot be drawn (the whole line would vanish)
             any = true
             s.copy(points = res)
         }

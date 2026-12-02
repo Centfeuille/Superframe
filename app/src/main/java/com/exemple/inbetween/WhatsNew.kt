@@ -38,6 +38,18 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            138, "2026-12-02", "Interpolation rules, Invisible, four-apex circles, shape flip on previews",
+            listOf(
+                "Interpolation: lines with no partner in the other frame no longer fade in or out: they stay as they are and carry no anchors, so they no longer claim ghost lines. A non-anchored line is never guessed into an anchored one (and the other way round).",
+                "Invisible (selection bar, for points and for lines): toggles the selected points invisible. Nothing new can be merged onto invisible points or invisible stretches (pen merge, Merge button, snapping).",
+                "Circles and ellipses get an anchor on each of their four apexes.",
+                "The shape flip bar (top right) now works on the interpolation preview: with the Selection tool, flip the picked preview lines (or all of them) through the shapes of the other keyframes and keep the shown one with the check mark; the in-betweens are made with it.",
+                "New frame adds exactly one empty frame (after the whole hold); it no longer creates a linked copy of the hold's remainder.",
+                "Reshape no longer pushes, smooths or distorts fill shapes (it made coloured areas shrink or vanish) and never writes points that cannot be drawn.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             137, "2026-12-01", "Interpolation previews run through the transformed previews",
             listOf(
                 "A transformed preview now acts like a keyframe between the edge frames: the previews before it are interpolated from the first edge frame to it, the ones after it from it to the last edge frame (and between two transformed previews, between them). This works for every kind of transformation, including Warp, Puppet Warp and Reshape.",

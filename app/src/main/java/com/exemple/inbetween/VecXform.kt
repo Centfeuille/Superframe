@@ -305,6 +305,14 @@ open class PreviewWarp(val ids: Set<String>?, val deform: VecDeform?, val lockWe
 }
 
 /**
+ * A shape flip applied on the interpolation preview: the lines in [repl] (by line id) take the given points (another keyframe's shapes, already placed on the preview group by
+ * [VectorShapeFlip.shapes]); their look stays the preview line's. Like every step it is applied after everything else and counts as a transformation of the preview.
+ */
+class ShapeStep(val repl: Map<String, List<VectorPoint>>, lockWeight: Boolean) : PreviewWarp(repl.keys.toSet(), null, lockWeight) {
+    override fun applyTo(s: VectorStroke): VectorStroke = repl[s.id]?.let { s.copy(points = it) } ?: s
+}
+
+/**
  * The follow-up of the transformations made on OTHER interpolation previews of the series: each source ([place] = the Transform / Warp / handle moves made on that preview,
  * [weight] = how much of it reaches this preview, 1 at the source's own position falling to 0 at the edge frames) displaces every point of the line by that share of what the
  * source does to the same point. Applied before the preview's own placement ([InbetweenPlace.adapt]). Lines the source's steps cannot be applied to point for point are left as they are.

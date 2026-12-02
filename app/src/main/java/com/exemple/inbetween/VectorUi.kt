@@ -321,9 +321,9 @@ fun VectorWidgetBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
                     }
                 }
 
-                if (pointsMode) {
+                run { // Invisible: for selected points and for selected lines alike
                     val allHidden = sc != null && has && sel.all { k -> sc.strokes.getOrNull(vecKeyStroke(k))?.points?.getOrNull(vecKeyPoint(k))?.hidden == true }
-                    VIconBtn(if (allHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, enabled = has, tip = if (allHidden) "Show the selected points" else "Hide the selected points (the line has no width there; they stay editable)") {
+                    VIconBtn(if (allHidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, on = allHidden, enabled = has, tip = if (allHidden) "Invisible (on): tap to make the selected points visible again" else "Invisible (off): tap to make the selected points invisible (no width there, still editable; nothing new can be merged onto them)") {
                         if (sc != null) {
                             val target = !allHidden
                             val parts = sc.perCel.indices.map { c ->
@@ -964,37 +964,48 @@ fun VecXformRows(ed: Editor) {
  */
 @Composable
 fun VectorShapeBar(cut: Cut, ed: Editor, modifier: Modifier = Modifier) {
-    androidx.compose.runtime.LaunchedEffect(ed.vecSel, ed.vecSelCels, cut.time, cut.drawLayer) { ed.vecShapeCel = null }
+    androidx.compose.runtime.LaunchedEffect(ed.vecSel, ed.vecSelCels, cut.time, cut.drawLayer, ed.vecPreSel, ed.vecMode, ed.series.active) { ed.vecShapeCel = null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ed.vecShapeCel = null } }
-    if (ed.tool != 2 || ed.vecMode == 3 || ed.vecXf != null) return
+    if (ed.tool != 2 || ed.vecXf != null) return
     val androidCtx = LocalContext.current
-    val shape = VectorShapeFlip.context(cut, ed) ?: return
-    val celsKey = shape.layer.cels.toList()
-    val cands = remember(celsKey, ed.vecSel, shape.idx) { VectorShapeFlip.candidates(shape) }
-    val seq: List<VectorShapeFlip.Cand?> = cands.filter { it.index < shape.idx } + listOf<VectorShapeFlip.Cand?>(null) + cands.filter { it.index > shape.idx }
+    // With the interpolation preview up the bar works on the preview lines (the picked ones, else all with end anchors); otherwise on the selected lines of the frame.
+    val onPreview = ed.vecMode == 3
+    val shape = if (onPreview) null else VectorShapeFlip.context(cut, ed)
+    val pre = if (onPreview) VectorShapeFlip.previewContext(cut, ed) else null
+    val layer = shape?.layer ?: pre?.layer ?: return
+    val celsKey = layer.cels.toList()
+    val pivot = shape?.idx ?: pre!!.idx
+    val cands = remember(celsKey, ed.vecSel, pivot, pre?.strokes, pre?.chosen) {
+        if (shape != null) VectorShapeFlip.candidates(shape) else VectorShapeFlip.candidatesIn(layer, null, pre!!.strokes, pre.chosen)
+    }
+    val seq: List<VectorShapeFlip.Cand?> = cands.filter { it.index < pivot } + listOf<VectorShapeFlip.Cand?>(null) + cands.filter { it.index >= pivot && (shape == null || it.index > pivot) }
     val here = seq.indexOf(null)
     val pos = seq.indexOfFirst { it?.cel === ed.vecShapeCel }.let { if (it < 0) here else it }
     fun go(to: Int) { ed.vecShapeCel = seq.getOrNull(to.coerceIn(0, seq.size - 1))?.cel }
     val label = when {
         pos < here -> "Previous ${here - pos} of $here"
         pos > here -> "Next ${pos - here} of ${seq.size - 1 - here}"
-        else -> "Current shapes"
+        else -> if (onPreview) "Current preview" else "Current shapes"
     }
-    val n = shape.chosen.size
+    val n = shape?.chosen?.size ?: pre!!.chosen.size
     Row(
         modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE34343C)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.widthIn(min = 128.dp).padding(horizontal = 8.dp)) {
-            Text("Shapes · $n line${if (n == 1) "" else "s"}", fontSize = 11.sp, color = Color(0xFFB8B8C4))
+            Text((if (onPreview) "Preview shapes" else "Shapes") + " · $n line${if (n == 1) "" else "s"}", fontSize = 11.sp, color = Color(0xFFB8B8C4))
             Text(if (cands.isEmpty()) "No other keyframe has these end anchors" else label, fontSize = 12.sp, color = Color.White)
         }
         VIconBtn(Icons.Filled.NavigateBefore, enabled = pos > 0, tip = "Flip to the shapes of the previous keyframe that has lines with the same end anchors (the group keeps its place and size)") { go(pos - 1) }
         VIconBtn(Icons.Filled.NavigateNext, enabled = pos < seq.size - 1, tip = "Flip to the shapes of the next keyframe that has lines with the same end anchors (the group keeps its place and size)") { go(pos + 1) }
-        VIconBtn(Icons.Filled.Refresh, enabled = ed.vecShapeCel != null, tip = "Reset: back to the current shapes") { ed.vecShapeCel = null }
-        VIconBtn(Icons.Filled.Check, enabled = ed.vecShapeCel != null, tip = "Apply the shown shapes to the selected lines (one undo step)") {
+        VIconBtn(Icons.Filled.Refresh, enabled = ed.vecShapeCel != null, tip = if (onPreview) "Reset: back to the current preview" else "Reset: back to the current shapes") { ed.vecShapeCel = null }
+        VIconBtn(Icons.Filled.Check, enabled = ed.vecShapeCel != null, tip = if (onPreview) "Give the preview lines the shown shapes (the in-betweens are made with them; the interpolation bar's Reset takes it back)" else "Apply the shown shapes to the selected lines (one undo step)") {
             val cel = ed.vecShapeCel
-            if (cel != null && !VectorShapeFlip.apply(cut, ed, cel)) toastMessage(androidCtx, "Nothing to apply: that keyframe has no line with the same end anchors any more")
+            if (cel != null) {
+                val ok = if (onPreview) VectorShapeFlip.applyToPreview(cut, ed, cel) else VectorShapeFlip.apply(cut, ed, cel)
+                if (!ok) toastMessage(androidCtx, "Nothing to apply: that keyframe has no line with the same end anchors any more")
+                else if (onPreview) ed.vecShapeCel = null
+            }
         }
     }
 }

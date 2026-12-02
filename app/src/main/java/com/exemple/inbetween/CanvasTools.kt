@@ -137,7 +137,26 @@ internal fun CanvasCtx.vecWithEnds(l: Layer, stroke: VectorStroke): VectorStroke
 }
 
 /** Line / circle / ellipse: pressure goes through the selected brush's size and opacity curves. */
-internal fun CanvasCtx.commitShape(pts: List<Offset>, pAvg: Float) {
+/**
+ * A circle / ellipse gets an anchor on each of its four apexes (the points where the curve is farthest along its two axes), numbered with the next free numbers; the plain
+ * automatic numbering of a ring would give it only two. [at] = indices of the apexes in [stroke]'s points.
+ */
+internal fun CanvasCtx.vecApexAnchors(l: Layer, stroke: VectorStroke, at: List<Int>): VectorStroke {
+    if (at.size != 4 || at.any { it !in stroke.points.indices }) return stroke
+    val idx = l.indexAt(cut.time)
+    val cel = l.cels.getOrNull(idx)
+    val blocked = AutoAnchors.usedNumbers(cel?.vectorStrokes() ?: emptyList()) + (if (cel != null) AutoAnchors.neighbourNumbers(l, idx, ed) else emptySet())
+    val nums = (1..ANCHOR_MAX).filter { it !in blocked }.take(4)
+    if (nums.size < 4) return stroke
+    val pts = stroke.points.mapIndexed { i, p ->
+        val k = at.indexOf(i)
+        if (k >= 0) p.copy(anchor = nums[k], auto = true, endpoint = false, endpointAliases = emptyList())
+        else p.copy(anchor = 0, auto = false, endpoint = false, endpointAliases = emptyList())
+    }
+    return stroke.copy(points = pts)
+}
+
+internal fun CanvasCtx.commitShape(pts: List<Offset>, pAvg: Float, apexes: Boolean = false) {
     val l = cut.drawLayer?.takeIf { !it.locked && it.visible } ?: return
     val br = ed.brushes[ed.brushIdx]
     val w = curveEval(br.sizeCurve, pAvg).coerceAtLeast(0.03f); val a = curveEval(br.opacityCurve, pAvg).coerceIn(0f, 1f)
@@ -147,10 +166,12 @@ internal fun CanvasCtx.commitShape(pts: List<Offset>, pAvg: Float) {
         val closed = vp.size > 3 && hypot(vp.first().x - vp.last().x, vp.first().y - vp.last().y) < 1e-3f
         if (closed) vp = vp.dropLast(1)
         val src = if (closed) vp + vp.first() else vp
-        var simple = VectorSimplify.fit(src, 0.35f)
+        val quarter = if (apexes && closed && vp.size >= 8 && vp.size % 4 == 0) vp.size / 4 else 0 // circle / ellipse: the samples on the four apexes must survive the fit
+        var simple = if (quarter > 0) VectorSimplify.fitIndices(src, 0.35f, 0f, setOf(0, quarter, 2 * quarter, 3 * quarter, src.size - 1)).map { src[it] } else VectorSimplify.fit(src, 0.35f)
         if (closed) simple = simple.dropLast(1)
         var shape = vecAnchorNew(l, VectorStroke(newStrokeId(), simple, ed.color.toArgb() or (0xFF shl 24), br.size, br.id.toString(), closed, a.coerceIn(0.05f, 1f), br.aa).withBrush(br), deferFresh = ed.vecMerge && !closed)
         val shapeDeferred = anchorDeferred[0]
+        if (quarter > 0 && ed.vecAutoAnchor && !anchorGhostTrace[0] && shape.points.size == simple.size) shape = vecApexAnchors(l, shape, listOf(0, quarter, 2 * quarter, 3 * quarter).map { k -> simple.indexOfFirst { it === src[k] } })
         if (ed.vecMerge && !closed) { // Line / shapes tool with Merge on: an end that touches another line joins it (same rules and sharp joins as the Brush tool)
             val idx = l.indexAt(cut.time)
             val cel = l.cels.getOrNull(idx)

@@ -18,6 +18,9 @@ import kotlin.math.min
  * come with the partner unchanged; preview and Apply use the same [shapes] result; Apply is one undo step.
  */
 object VectorShapeFlip {
+    /** The same for the interpolation preview (Selection tool with the preview up): [strokes] = the preview lines as drawn, [chosen] = the picked ones (all when none) that have end anchors. */
+    class PCtx(val layer: Layer, val idx: Int, val strokes: List<VectorStroke>, val chosen: Set<Int>)
+
     /** Everything the bar and the preview need about the current selection. [chosen] = indices (into [strokes]) of the selected lines that have end anchors. */
     class Ctx(val layer: Layer, val idx: Int, val sc: VecScope, val c: Int, val strokes: List<VectorStroke>, val chosen: Set<Int>)
 
@@ -95,16 +98,57 @@ object VectorShapeFlip {
     /** Every other keyframe (a drawing shown by several cels counts once; the current drawing is left out) that has a partner for a selected line, in timeline order. */
     fun candidates(ctx: Ctx): List<Cand> {
         val here = ctx.layer.cels.getOrNull(ctx.idx) ?: return emptyList()
+        return candidatesIn(ctx.layer, here, ctx.strokes, ctx.chosen)
+    }
+
+    /** [candidates] for any list of lines; [skip] = the drawing that is not offered (null = every keyframe is). */
+    fun candidatesIn(layer: Layer, skip: Cel?, strokes: List<VectorStroke>, chosen: Set<Int>): List<Cand> {
         val seen = ArrayList<Cel>()
         val out = ArrayList<Cand>()
-        for ((i, cel) in ctx.layer.cels.withIndex()) {
-            if (cel.sameDrawing(here) || seen.any { it.sameDrawing(cel) }) continue
+        for ((i, cel) in layer.cels.withIndex()) {
+            if ((skip != null && cel.sameDrawing(skip)) || seen.any { it.sameDrawing(cel) }) continue
             seen.add(cel)
             val st = cel.vectorStrokes()
-            val ms = match(ctx.strokes, ctx.chosen, st)
+            val ms = match(strokes, chosen, st)
             if (ms.isNotEmpty()) out.add(Cand(cel, i, st, ms))
         }
         return out
+    }
+
+    /** The interpolation preview's lines the flip works on, or null when the preview has no (picked) line with end anchors. */
+    fun previewContext(cut: Cut, ed: Editor): PCtx? {
+        val layer = cut.drawLayer?.takeIf { it.vector && it.visible && !it.locked } ?: return null
+        val prev = ed.vecPreviewNow
+        if (prev.isEmpty()) return null
+        val picked = ed.vecPreSel
+        val chosen = prev.indices.filter { i -> val s = prev[i]; (picked.isEmpty() || s.id in picked) && s.fill == 0 && s.points.size >= 2 && endRanks(s).isNotEmpty() }.toSet()
+        if (chosen.isEmpty()) return null
+        return PCtx(layer, layer.indexAt(cut.time), prev, chosen)
+    }
+
+    /** What the canvas draws over the interpolation preview while [cel]'s shapes are previewed (the same lines [applyToPreview] commits). */
+    fun previewOnPreview(cut: Cut, ed: Editor, cel: Cel): List<VectorStroke> {
+        val ctx = previewContext(cut, ed) ?: return emptyList()
+        val cand = candidateIn(ctx.layer, ctx.strokes, ctx.chosen, cel) ?: return emptyList()
+        return shapes(ctx.strokes, cand.strokes, cand.matches).values.toList()
+    }
+
+    /** Gives the preview lines the shapes of [cel]: a [ShapeStep] on the preview (Reset on the interpolation bar takes it back, Apply makes the frames with it). Returns false when nothing could be done. */
+    fun applyToPreview(cut: Cut, ed: Editor, cel: Cel): Boolean {
+        val ctx = previewContext(cut, ed) ?: return false
+        val cand = candidateIn(ctx.layer, ctx.strokes, ctx.chosen, cel) ?: return false
+        val repl = shapes(ctx.strokes, cand.strokes, cand.matches)
+        if (repl.isEmpty()) return false
+        ed.vecPlaceSteps = ed.vecPlaceSteps + ShapeStep(repl.entries.associate { (i, st) -> ctx.strokes[i].id to st.points }, ed.vecLockWeight)
+        return true
+    }
+
+    /** [cel] as a candidate for [chosen] of [strokes] (null when it has no partner for any of them). */
+    fun candidateIn(layer: Layer, strokes: List<VectorStroke>, chosen: Set<Int>, cel: Cel): Cand? {
+        val st = cel.vectorStrokes()
+        val ms = match(strokes, chosen, st)
+        if (ms.isEmpty()) return null
+        return Cand(cel, layer.cels.indexOfFirst { it === cel }, st, ms)
     }
 
     /** [cel] as a candidate for the current selection (null when it has no partner for any selected line). */

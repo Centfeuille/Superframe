@@ -561,22 +561,15 @@ class Cut(name: String, fps: Int, w: Int, h: Int, dpi: Int, val id: Long = Syste
 
     // ----- frames of the active layer -----
     /**
-     * New frame: an empty frame right AFTER the playhead, and the playhead moves onto it. When the playhead is inside a hold (a frame that lasts several frames) and not on its last
-     * frame, the hold is split after the playhead: the part before keeps the drawing, the new frame comes next, and the rest of the hold continues after it as a linked copy of the
-     * same drawing, so everything after is only pushed one frame later (it used to be put after the whole hold, far from the playhead).
+     * New frame: exactly ONE empty frame, put right after the drawing the playhead is on (after the whole hold when that frame lasts several frames), and the playhead moves onto
+     * it. Nothing else is created: the hold is never split, so no linked copy ("clone") of the drawing appears; everything after is only pushed one frame later.
      */
     fun addFrame() {
         val l = frameLayer ?: return
         record {
             ensureCel(l)
             val i = l.indexAt(time)
-            val c = l.cels[i]
-            val k = time - l.startOf(i)
-            if (k in 0 until c.dur - 1) {
-                val rest = c.cloneLinked(); rest.dur = c.dur - k - 1
-                c.dur = k + 1
-                l.cels.add(i + 1, Cel(1)); l.cels.add(i + 2, rest)
-            } else l.cels.add(i + 1, Cel(1))
+            l.cels.add(i + 1, Cel(1))
             time = l.startOf(i + 1); selAll = -1
         }
     }
@@ -1064,6 +1057,8 @@ class Editor : ViewModel() {
     var vecXfApply: () -> Unit = {}
     var vecXfCancel: () -> Unit = {}
     var vecXf by mutableStateOf<VecXform?>(null)        // Selection tool on a vector layer: the live Transform / Warp / Puppet Warp session (real lines or the interpolation preview)
+    /** The interpolation preview as drawn (set by the canvas while composing; read by the shape flip bar). Not state. */
+    var vecPreviewNow: List<VectorStroke> = emptyList()
     var vecPreSel by mutableStateOf<Set<String>>(emptySet()) // the preview lines picked with the Selection tool (ids); empty = the whole preview
     var vecSmoothAll by mutableFloatStateOf(0f)         // interpolation drag "Smooth": smoothness 0..1 of the whole preview (the line is densified, relaxed and fitted back, see relaxStroke); session only
     var vecSmoothCorner by mutableFloatStateOf(SMOOTH_CORNER_RAD)  // interpolation drag "Sharp turns": turn (radians) above which Smooth keeps a corner; pi = none; whole preview; session only
