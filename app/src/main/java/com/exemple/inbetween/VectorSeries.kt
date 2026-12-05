@@ -127,7 +127,7 @@ private class IdKey(val o: Any?) {
 class VecSeries {
     var open by mutableStateOf(false)                  // the bar is shown
     var expanded by mutableStateOf(false)              // the full bar (count, spacing, notches); false = the thin one-row bar, which is how it opens
-    var count by mutableIntStateOf(3)                  // frames to create (New frames mode)
+    var count by mutableIntStateOf(1)                  // frames to create (New frames mode); the editor sets it from Settings > Defaults > Interpolation previews when it loads
     var frameLen by mutableIntStateOf(1)               // length of each created frame, in timeline frames
     var overExisting by mutableStateOf(false)          // false = create new frames, true = draw over the empty frames between the edge frames
     var curve by mutableIntStateOf(0)                  // spacing of the notches: 0 Linear, 1 Ease in, 2 Ease out, 3 Ease in and out

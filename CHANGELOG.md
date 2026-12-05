@@ -1,3 +1,13 @@
+## 2026-12-05 (1) — Reshape on drawing layers, circle / ellipse start and ghost claiming, preview count default
+- AI model: Claude
+- Category: Features + bug fixes (no `.inb` change)
+- Reshape on drawing (raster) layers (`RasterReshape.kt`, pen kind 35): the frame's pixels (tile bounds grown by the brush radius, inside the work window) are lifted into an `Xform` session flagged `reshape` and covered with a fine `WarpMesh` (cell >= 4 px, at most ~25k vertices). Shift moves the vertices under the brush with the pen, Smoothen moves them along the blurred-alpha gradient (summed-area table of the lifted alpha), Distort wobbles them. Pen-up commits ONE region-warp ink (kind 4, the selection Warp's ink) = one undo step; a stroke that moved nothing is cancelled. Gizmo, grid points, trace and selection bar are hidden for a `reshape` session. Empty frame: toast, nothing created.
+- Circle / ellipse: `shapePts` circle ring starts toward the corner the drag began from; the ellipse commit starts the ring at the drag start (`e.a + PI`). Apex number 1 is therefore where the drag started (it was at the end of the drag / at 3 o'clock). The extra point reported at the drag start is read as this wrong ring start; not reproduced on a device.
+- Circle / ellipse with a ghost line shown: `vecApexFromGhost` gives the four apexes the ghost's numbers (rotation / direction of least distance when the ghost has four, nearest match otherwise, free numbers for the rest), sets `anchorGhostTrace` and the ghost pin, so the ghost counts as claimed. Falls back to the old fresh numbers when the ghost's numbers are already used.
+- Interpolation previews default 1 (was 3): `VecSeries.count` starts at 1; `AppSettings.defSeriesCount` (Settings > Defaults > Interpolation previews, 1..12, saved as `defSeriesCount`) is applied when the editor loads.
+- Files: RasterReshape.kt (new), CanvasPen.kt, CanvasState.kt, CanvasDraw.kt, CanvasOverlays.kt, CanvasTools.kt, Tools.kt, Editor.kt, Settings.kt, SettingsUi.kt, VectorSeries.kt, Panels.kt, WhatsNew.kt (note 139).
+- NOT compiled, NOT run on a device. Tablet checks: Reshape Shift / Smoothen / Distort on a drawing layer (preview while dragging, undo / redo, save and reopen, bleed on); circle and ellipse numbering order with and without a ghost; Settings > Defaults slider; new install opens the bar with 1 frame.
+
 ## 2026-12-02 (1) — Interpolation pairing rules, Invisible, four-apex circles, shape flip on previews, one new frame, Reshape guard
 - AI model: Claude
 - Category: Bug fixes + features (no `.inb` change)

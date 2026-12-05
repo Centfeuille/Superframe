@@ -235,6 +235,7 @@ private fun DefaultsPage() {
     SwitchRow("Ripple retiming on", "Retiming a frame keeps the layer length (neighbouring frames give way).", AppSettings.defRipple) { AppSettings.defRipple = it; AppSettings.save() }
     SliderRow("Vector Merge reach", "${AppSettings.defMergeRadius.roundToInt()} px", AppSettings.defMergeRadius, 4f..80f, 0, "How close the end of a line must come to another line to join it.") { AppSettings.defMergeRadius = it.roundToInt().toFloat() }
     SliderRow("Anchor tip sensitivity", "${(AppSettings.defTipSens * 100).roundToInt()} %", AppSettings.defTipSens, 0f..1f, 19, "How gentle a bend may be to get an automatic tip anchor on closed lines.") { AppSettings.defTipSens = (it * 20f).roundToInt() / 20f }
+    SliderRow("Interpolation previews", "${AppSettings.defSeriesCount}", AppSettings.defSeriesCount.toFloat(), 1f..12f, 10, "How many in-between previews the Interpolation bar opens with.") { AppSettings.defSeriesCount = it.roundToInt().coerceIn(1, 48) }
 }
 
 @Composable

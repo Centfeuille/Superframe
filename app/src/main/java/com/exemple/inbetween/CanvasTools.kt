@@ -156,6 +156,49 @@ internal fun CanvasCtx.vecApexAnchors(l: Layer, stroke: VectorStroke, at: List<I
     return stroke.copy(points = pts)
 }
 
+/**
+ * A circle / ellipse drawn while a ghost line is shown takes the ghost's anchor numbers (so it counts as claimed, like any traced line). [apexAt] = indices of the four apexes in
+ * [stroke]'s points, in ring order starting at the drag start. The ghost's anchored points are matched to the apexes after centring both (the ring may be drawn elsewhere on
+ * the canvas): with four numbers the rotation / direction of least total distance, otherwise greedily by distance. Apexes left without a number get the next free ones.
+ * Null when the ghost has no numbers or one of them is already used in this keyframe (an earlier line claimed it).
+ */
+internal fun CanvasCtx.vecApexFromGhost(l: Layer, stroke: VectorStroke, apexAt: List<Int>, ghost: VectorStroke): VectorStroke? {
+    if (apexAt.size != 4 || apexAt.any { it !in stroke.points.indices }) return null
+    val idx = l.indexAt(cut.time)
+    val cel = l.cels.getOrNull(idx)
+    val used = AutoAnchors.usedNumbers(cel?.vectorStrokes() ?: emptyList())
+    val gp = ghost.points.filter { it.anchor > 0 }
+    if (gp.isEmpty() || gp.any { it.anchor in used }) return null
+    val a = apexAt.map { stroke.points[it] }
+    val ax = a.map { it.x }.average().toFloat(); val ay = a.map { it.y }.average().toFloat()
+    val gx = gp.map { it.x }.average().toFloat(); val gy = gp.map { it.y }.average().toFloat()
+    fun dist(i: Int, j: Int): Float = hypot((a[i].x - ax) - (gp[j].x - gx), (a[i].y - ay) - (gp[j].y - gy))
+    val nums = IntArray(4)
+    if (gp.size == 4) {
+        var best = Float.MAX_VALUE; var bs = 0; var bd = 1
+        for (dir in intArrayOf(1, -1)) for (s in 0 until 4) {
+            var sum = 0f
+            for (k in 0 until 4) sum += dist(k, ((s + dir * k) % 4 + 4) % 4)
+            if (sum < best) { best = sum; bs = s; bd = dir }
+        }
+        for (k in 0 until 4) nums[k] = gp[((bs + bd * k) % 4 + 4) % 4].anchor
+    } else {
+        val takenG = BooleanArray(gp.size)
+        val pairs = ArrayList<Triple<Float, Int, Int>>()
+        for (i in 0 until 4) for (j in gp.indices) pairs.add(Triple(dist(i, j), i, j))
+        for ((_, i, j) in pairs.sortedBy { it.first }) if (nums[i] == 0 && !takenG[j]) { nums[i] = gp[j].anchor; takenG[j] = true }
+    }
+    val blocked = used + (if (cel != null) AutoAnchors.neighbourNumbers(l, idx, ed) else emptySet())
+    val fresh = (1..ANCHOR_MAX).filter { it !in blocked && it !in nums }.iterator()
+    for (k in 0 until 4) if (nums[k] == 0) { if (!fresh.hasNext()) return null; nums[k] = fresh.next() }
+    val pts = stroke.points.mapIndexed { i, p ->
+        val k = apexAt.indexOf(i)
+        if (k >= 0) p.copy(anchor = nums[k], auto = true, endpoint = false, endpointAliases = emptyList())
+        else p.copy(anchor = 0, auto = false, endpoint = false, endpointAliases = emptyList())
+    }
+    return stroke.copy(points = pts)
+}
+
 internal fun CanvasCtx.commitShape(pts: List<Offset>, pAvg: Float, apexes: Boolean = false) {
     val l = cut.drawLayer?.takeIf { !it.locked && it.visible } ?: return
     val br = ed.brushes[ed.brushIdx]
@@ -171,7 +214,13 @@ internal fun CanvasCtx.commitShape(pts: List<Offset>, pAvg: Float, apexes: Boole
         if (closed) simple = simple.dropLast(1)
         var shape = vecAnchorNew(l, VectorStroke(newStrokeId(), simple, ed.color.toArgb() or (0xFF shl 24), br.size, br.id.toString(), closed, a.coerceIn(0.05f, 1f), br.aa).withBrush(br), deferFresh = ed.vecMerge && !closed)
         val shapeDeferred = anchorDeferred[0]
-        if (quarter > 0 && ed.vecAutoAnchor && !anchorGhostTrace[0] && shape.points.size == simple.size) shape = vecApexAnchors(l, shape, listOf(0, quarter, 2 * quarter, 3 * quarter).map { k -> simple.indexOfFirst { it === src[k] } })
+        if (quarter > 0 && ed.vecAutoAnchor && !anchorGhostTrace[0] && shape.points.size == simple.size) {
+            val apexAt = listOf(0, quarter, 2 * quarter, 3 * quarter).map { k -> simple.indexOfFirst { it === src[k] } }
+            val gh = anchorGhostRef[0] // the ghost line that was shown when the ring was drawn (set by vecAnchorNew even when nothing could be inherited)
+            val fromGhost = if (gh != null) vecApexFromGhost(l, shape, apexAt, gh.first) else null
+            if (fromGhost != null) { shape = fromGhost; anchorGhostTrace[0] = true; ed.vecGhostPin = gh!!.first.id; ed.vecGhostPinKey = gh.second } // claimed: the ghost line turns yellow-orange like any traced line
+            else shape = vecApexAnchors(l, shape, apexAt)
+        }
         if (ed.vecMerge && !closed) { // Line / shapes tool with Merge on: an end that touches another line joins it (same rules and sharp joins as the Brush tool)
             val idx = l.indexAt(cut.time)
             val cel = l.cels.getOrNull(idx)

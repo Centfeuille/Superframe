@@ -1152,7 +1152,7 @@ class Editor : ViewModel() {
         val t0 = android.os.SystemClock.elapsedRealtime()
         BrushAssets.init(dir); loadBrushes(dir); loadPalettes(dir)
         AppSettings.load(dir); timelineH = AppSettings.timelineHeightDp // Settings.kt: default timeline height; the other options are read where they act
-        timelineSelectMode = AppSettings.defTimelineSelect; rippleRetime = AppSettings.defRipple; vecMergeRadius = AppSettings.defMergeRadius; vecTipSens = AppSettings.defTipSens // Settings > Timeline / Vector defaults
+        timelineSelectMode = AppSettings.defTimelineSelect; rippleRetime = AppSettings.defRipple; vecMergeRadius = AppSettings.defMergeRadius; vecTipSens = AppSettings.defTipSens; series.count = AppSettings.defSeriesCount // Settings > Timeline / Vector defaults
         val t1 = android.os.SystemClock.elapsedRealtime()
         dirRef = dir; ctxRef = context?.applicationContext
         cuts.addAll(Store.loadStubs(dir)) // header only: heavy Cuts are read when opened, not at startup

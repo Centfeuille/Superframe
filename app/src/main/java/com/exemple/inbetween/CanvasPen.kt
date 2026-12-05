@@ -32,6 +32,7 @@ internal fun CanvasCtx.penDown(ev: MotionEvent, tl: Int) {
         return
     }
     selModHeld = (ev.metaState and (android.view.KeyEvent.META_SHIFT_ON or android.view.KeyEvent.META_ALT_ON or android.view.KeyEvent.META_CTRL_ON)) != 0
+    if (ed.xform?.reshape == true) { cancelTransform(ed); rr = null } // a Reshape stroke that never got its pen-up
     val xw = ed.xform
     if (xw != null && xw.mode != 0) { wpDown(xw, ev, d); return } // Warp / Puppet Warp: grid points or pins instead of the box handles
     val vxw = ed.vecXf
@@ -59,9 +60,9 @@ internal fun CanvasCtx.penDown(ev: MotionEvent, tl: Int) {
         st.kind = 0
         return
     }
-    if (tl == 6) { // Reshape tool: vector lines only for now
-        if (!l.vector) { android.widget.Toast.makeText(vecCtx, "Reshape works on vector layers for now; drawing layers are not supported yet", android.widget.Toast.LENGTH_SHORT).show(); return }
+    if (tl == 6) { // Reshape tool: vector lines (point brush) or the pixels of a drawing layer (mesh warp, RasterReshape.kt)
         if (l.locked || !l.visible) return
+        if (!l.vector) { if (!cut.playing) rsDown(l, d); return }
         if (ed.vecMode == 3 && !cut.playing) { vecRsDown(d); return } // the interpolation preview is up: the brush reshapes the PREVIEW lines
         vecBrushDown(d)
         return
@@ -201,6 +202,7 @@ internal fun CanvasCtx.penMove(ev: MotionEvent) {
         15 -> vecFeed(ev)
         16 -> vecEditMove(ev, d)
         24 -> vecBrushStep(d)
+        35 -> rsStep(d)
         30 -> vecRsStep(d)
         33 -> trajMove(d)
         31 -> vecAnchorMoveTo(d)
@@ -279,6 +281,7 @@ internal fun CanvasCtx.penUp(ev: MotionEvent) {
         15 -> { vecFeed(ev); cut.drawLayer?.let { vecCommitStroke(it) }; vecPts.clear(); vecPen = null; preShape = emptyList(); vecMergeStart = null; vecMergeEnd = null; vecMergeLines[0] = emptyList(); vecLive++ }
         16 -> cut.drawLayer?.let { vecEditUp(it, d) }
         24 -> vecBrushUp()
+        35 -> rsUp()
         30 -> vecRsUp()
         33 -> trajUp()
         31 -> vecAnchorUp()
@@ -351,7 +354,8 @@ internal fun CanvasCtx.penUp(ev: MotionEvent) {
             } else commitShape(lineShapePoints(d), avg, apexes = ed.lineShape == 2)
             preShape = emptyList(); shapePerspective = null; shapeMagnetState = null; shapeMagnetAnchor = null; shapeHoverDirection = null
         }
-        6 -> { pend?.let { e -> commitShape(ellPts(e.c, e.rx, e.ry, e.a), pendP, apexes = true) }; pend = null }
+        // e.a points from the drag start to its end: + 180 degrees starts the ring (and its numbering) at the drag start
+        6 -> { pend?.let { e -> commitShape(ellPts(e.c, e.rx, e.ry, e.a + Math.PI.toFloat()), pendP, apexes = true) }; pend = null }
         23 -> bez?.let { z -> if (z.stage == 1 && !z.one) { bez = z.copy(stage = 2, c2 = z.b) } else { commitShape(z.points(), pendP); bez = null } }
         9 -> st.snap?.let { cut.pushStruct(it) }
         11 -> {

@@ -173,6 +173,8 @@ class Xform(val items: List<XformItem>) {
     // ----- Warp / Puppet Warp -----
     /** 0 = move / scale / rotate handles, 1 = grid warp, 2 = Puppet Warp. */
     var mode by mutableIntStateOf(0)
+    /** True for the short session of one Reshape stroke on a drawing layer ([RasterReshape]): no handles, grid points or selection bar are shown for it. */
+    var reshape = false
     /** Deformation of the lifted pixels in document space BEFORE [mat]; null = not deformed. */
     var mesh: WarpMesh? = null
     /** Grid warp: number of cells per side, and how far a nudge of one node carries its neighbours (0..1). */
@@ -300,8 +302,9 @@ fun shapePts(shape: Int, a: Offset, b: Offset): List<Offset> = when (shape) {
     1 -> ArrayList<Offset>().also { o -> val c = listOf(a, Offset(b.x, a.y), b, Offset(a.x, b.y), a); for (i in 0 until 4) seg(c[i], c[i + 1], o) }
     2 -> { // circle inscribed in the square dragged from corner a to b (drawn from its exterior)
         val dx = b.x - a.x; val dy = b.y - a.y; val dia = max(abs(dx), abs(dy))
-        val c = Offset(a.x + (if (dx < 0) -dia else dia) / 2f, a.y + (if (dy < 0) -dia else dia) / 2f)
-        ellPts(c, dia / 2f, dia / 2f, 0f)
+        val sx = if (dx < 0) -1f else 1f; val sy = if (dy < 0) -1f else 1f
+        val c = Offset(a.x + sx * dia / 2f, a.y + sy * dia / 2f)
+        ellPts(c, dia / 2f, dia / 2f, atan2(-sy, -sx)) // the ring starts on the side of the corner the drag started from (its first point and number 1 are where the drag began)
     }
     else -> ArrayList<Offset>().also { seg(a, b, it) }
 }

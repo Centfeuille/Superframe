@@ -97,6 +97,7 @@ object AppSettings {
     var defRipple by mutableStateOf(false)
     var defMergeRadius by mutableFloatStateOf(14f)
     var defTipSens by mutableFloatStateOf(0.5f)
+    var defSeriesCount by mutableIntStateOf(1) // Interpolation bar: how many in-between previews it opens with (the Frames stepper still changes it for the session)
 
     // ----- Layout (added) -----
     /** Bit t set = the tool with id t (1..6) is hidden from the tool panel. The Brush and the selected tool are always shown; 0 = all shown (previous behaviour). */
@@ -157,6 +158,7 @@ object AppSettings {
         defRipple = o.optBoolean("defRipple", defRipple)
         defMergeRadius = o.optDouble("defMergeRadius", defMergeRadius.toDouble()).toFloat().coerceIn(4f, 80f)
         defTipSens = o.optDouble("defTipSens", defTipSens.toDouble()).toFloat().coerceIn(0f, 1f)
+        defSeriesCount = o.optInt("defSeriesCount", defSeriesCount).coerceIn(1, 48)
         tileBudgetMb = o.optInt("tileBudgetMb", tileBudgetMb).coerceIn(0, 1024)
         hiddenTools = o.optInt("hiddenTools", hiddenTools) and 0x7E
     }
@@ -166,7 +168,7 @@ object AppSettings {
             .put("recoveryOn", recoveryOn).put("recoveryIdleTenths", recoveryIdleTenths).put("recoveryForceSec", recoveryForceSec)
             .put("uiScalePct", uiScalePct)
             .put("defTimelineSelect", defTimelineSelect).put("defRipple", defRipple)
-            .put("defMergeRadius", defMergeRadius.toDouble()).put("defTipSens", defTipSens.toDouble())
+            .put("defMergeRadius", defMergeRadius.toDouble()).put("defTipSens", defTipSens.toDouble()).put("defSeriesCount", defSeriesCount)
             .put("tileBudgetMb", tileBudgetMb).put("hiddenTools", hiddenTools)
     }
 
@@ -238,7 +240,7 @@ object AppSettings {
         penButton = 0; palmReject = false; haptics = false; tooltips = true
         recoveryOn = true; recoveryIdleTenths = 25; recoveryForceSec = 60
         uiScalePct = 100
-        defTimelineSelect = false; defRipple = false; defMergeRadius = 14f; defTipSens = 0.5f
+        defTimelineSelect = false; defRipple = false; defMergeRadius = 14f; defTipSens = 0.5f; defSeriesCount = 1
         tileBudgetMb = 0; hiddenTools = 0
         PenCalibration.reset()
         save()

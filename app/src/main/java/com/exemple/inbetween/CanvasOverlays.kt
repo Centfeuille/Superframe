@@ -280,7 +280,7 @@ internal fun BoxScope.CanvasOverlays(f: CanvasFrame) {
             }
             ClipboardBar(ed, cut, Modifier.align(if (AppSettings.leftHanded) Alignment.BottomStart else Alignment.BottomEnd).padding(start = if (AppSettings.leftHanded) 14.dp else 0.dp, end = if (AppSettings.leftHanded) 0.dp else 14.dp, bottom = 14.dp).zIndex(5f))
             // Selection widget bar: follows the selection (and its transform) instead of staying at the top of the screen
-            if ((ed.sel != null || ed.xform != null) && !(ed.outOfPeg && ed.outOfPegSide != 0) && !cut.playing) {
+            if ((ed.sel != null || ed.xform != null) && ed.xform?.reshape != true && !(ed.outOfPeg && ed.outOfPegSide != 0) && !cut.playing) {
                 SelectionBar(ed, cut) {
                     val xw = ed.xform
                     if (xw != null) { xw.rev; rectBox(xw.contentBounds(), xw.mat).map { toScr(it) } }

@@ -1012,3 +1012,9 @@ The GL external-OES quad uses canonical UVs `(0,0) (1,0) (0,1) (1,1)` and applie
 
 ## 2026-12-02 (1) — Pairing rules, Invisible merges, apex anchors, preview shape flip (see CHANGELOG)
 - SUPERSEDES: unpaired lines no longer "shrink and fade" in `interpolate` (they stay as they are, anchors stripped by `bare`); `pairDifferent` never pairs an anchored with a non-anchored line; `Editor.addFrame` no longer splits a hold (no linked clone of the remainder). `VectorMerge` skips hidden points / invisible stretches everywhere (a new merge function must too). Circles / ellipses: `ellPts` has a multiple of 4 samples and `commitShape(apexes = true)` numbers the 4 apexes. The shape flip bar has a preview mode (`VectorShapeFlip.previewContext`, `applyToPreview`, `ShapeStep`). Not compiled or run.
+
+## 2026-12-05 (1) — Raster Reshape, circle / ellipse start and ghost claiming, series default (see CHANGELOG)
+- Raster Reshape: `RasterReshape.kt`. Pen kind 35 (`rsDown` / `rsStep` / `rsUp`, state `rr`, `rrLast`, `rrPhase` in `CanvasState`). Reuses the selection-Warp machinery: `Xform` with `reshape = true`, `mode = 1`, a fine `WarpMesh`; commit writes one kind-4 ink (`Ink(..., 4, runs, mesh.data())`), so replay, undo and the `.inb` format are unchanged. The lifted region is the frame's tile bounds + brush radius, clipped to `workWindow`; each replay of such an ink lifts and redraws that whole region. Keep the `reshape` gates in `CanvasDraw` (trace, grid points) and `CanvasOverlays` (selection bar).
+- Circle / ellipse rings start at the drag start (`shapePts` circle, ellipse commit in `penUp` kind 6). `vecApexFromGhost` numbers the four apexes from the shown ghost line and marks it claimed.
+- `AppSettings.defSeriesCount` (default 1) -> `series.count` at editor load; `VecSeries.count` initial value is 1.
+- Not compiled, not run on a device.

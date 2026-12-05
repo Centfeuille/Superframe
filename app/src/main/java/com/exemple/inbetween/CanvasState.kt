@@ -77,6 +77,9 @@ internal class CanvasCtx(val ed: Editor, var cut: Cut) {
     var vecBrushCur by mutableStateOf<List<VectorStroke>?>(null) // point-edit brush: the strokes as the brush has left them
     var vecBrushLast by mutableStateOf(Offset.Zero)
     var vecBrushPhase by mutableIntStateOf(0)
+    var rr: RasterReshape? = null                               // Reshape on a drawing layer: the running stroke (pen kind 35, RasterReshape.kt)
+    var rrLast = Offset.Zero
+    var rrPhase = 0
     var vecRsPrev by mutableStateOf<List<VectorStroke>?>(null)  // Reshape on the preview: the preview lines when the pen went down
     var vecRsCur by mutableStateOf<List<VectorStroke>?>(null)   // ... and as the brush has left them
     val vecRsOrig = HashMap<String, ArrayList<VectorPoint>>()   // ... and, per line, the points it had when the pen went down plus every handle the brush added (at its original place), so the offsets are exact per point

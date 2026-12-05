@@ -457,7 +457,7 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
             gCtx().let { c ->
                 fun mid(r: RectF) = Offset((r.left + r.right) / 2f, (r.top + r.bottom) / 2f)
                 val trace: Pair<Offset, Offset>? = when (c) {
-                    0 -> ed.xform?.let { x ->
+                    0 -> ed.xform?.takeIf { !it.reshape }?.let { x ->
                         val r = RectF(x.lift.left.toFloat(), x.lift.top.toFloat(), (x.lift.left + x.lift.bmp.width).toFloat(), (x.lift.top + x.lift.bmp.height).toFloat())
                         mid(r) to x.mat.mapOf(mid(r))
                     }
@@ -469,7 +469,7 @@ internal fun DrawScope.drawCanvasContent(f: CanvasFrame) {
                 if (c == 1 || c == 2) trajNow()?.let { tr -> drawTrajectory(tr, { toScr(it) }, cut.time, ed.trajOn, ed.trajSeg, 1.25f) }
             }
             // Warp: the grid points; Puppet Warp: the pins (document space before the transform matrix -> screen)
-            ed.xform?.takeIf { it.mode != 0 && !cut.playing }?.let { xw ->
+            ed.xform?.takeIf { it.mode != 0 && !it.reshape && !cut.playing }?.let { xw ->
                 val xr = xw.rev
                 val m = xw.mesh
                 if (m != null && xr >= 0) {

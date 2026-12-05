@@ -38,6 +38,16 @@ object WhatsNew {
     /** Newest first. */
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            139, "2026-12-05", "Reshape on drawing layers, circle / ellipse numbering, preview default",
+            listOf(
+                "Reshape now works on drawing layers: Shift drags the pixels along with the pen, Smoothen relaxes wobbly outlines, Distort adds a wobble. One stroke is one undo step.",
+                "Circles and ellipses now start at the drag start: their first point and number 1 are where you began dragging.",
+                "A circle or ellipse drawn over a shown ghost line takes the ghost's numbers, so the ghost line counts as claimed.",
+                "The Interpolation bar now opens with 1 preview instead of 3. Settings > Defaults > Interpolation previews changes that.",
+                "Not compiled or tested on a device yet.",
+            )
+        ),
+        ReleaseNote(
             138, "2026-12-02", "Interpolation rules, Invisible, four-apex circles, shape flip on previews",
             listOf(
                 "Interpolation: lines with no partner in the other frame no longer fade in or out: they stay as they are and carry no anchors, so they no longer claim ghost lines. A non-anchored line is never guessed into an anchored one (and the other way round).",
